@@ -9,7 +9,8 @@
  *
  * | Generation | `thinking.type`        | `reasoning_effort`                          |
  * | ---------- | ---------------------- | ------------------------------------------- |
- * | glm-5.3+   | `enabled` only (forced)| `low` \| `high` \| `max` (no medium/off)    |
+ * | glm-5.4+   | `enabled` \| `disabled`| `low` \| `high` \| `max` (medium → high); `clear_thinking: false` |
+ * | glm-5.3    | `enabled` only (forced)| `low` \| `high` \| `max` (no medium/off)    |
  * | glm-5.2    | `enabled` \| `disabled`| extended: `none`/`minimal` skip thinking, `low`/`medium` → high, `xhigh` → max |
  * | glm ≤ 5.1  | `enabled` \| `disabled`| NOT supported (toggle only)                 |
  *
@@ -24,6 +25,17 @@
  *   `reasoning_effort: "low"`, otherwise the request FAILS.
  * - https://docs.z.ai/guides/capabilities/thinking-mode.md — thinking enabled
  *   by default on GLM-5.x/4.7; `disabled` turns it off (except GLM-5.3).
+ *
+ * Evidence for GLM-5.4 (retrieved 2026-11-26):
+ * - https://docs.z.ai/guides/llm/glm-5.4.md — 1M context / 128K output,
+ *   multimodal input, thinking supported; preserved thinking (`clear_thinking:
+ *   false`) is the default starting from GLM-5.4 on all endpoints.
+ * - https://docs.z.ai/api-reference/llm/chat-completion.md — `ChatThinking`
+ *   marks only the GLM-5.3 / GLM-5.3-FLASH series as forced-enabled; 5.4 is
+ *   not listed there, so `disabled` is kept available. `reasoning_effort` is
+ *   supported by GLM-5.2 and above.
+ * - https://docs.z.ai/guides/capabilities/thinking-mode.md — preserved thinking
+ *   requires the full, unmodified `reasoning_content` history to be replayed.
  */
 
 /** User-selectable reasoning effort levels (picker + setting enum). */
@@ -60,17 +72,48 @@ export interface ResolvedReasoning {
   notice?: string;
 }
 
-/**
- * Models whose thinking cannot be disabled (GLM-5.3+ forced reasoning).
- * Mirrors `isAlwaysThinkingModel` in extension.ts — keep in sync.
- */
-function isAlwaysThinkingModel(modelId: string): boolean {
-  return modelId.startsWith("glm-5.3");
+export type GlmReasoningDialect =
+  | "forced"
+  | "standard-effort"
+  | "extended-effort"
+  | "toggle-only";
+
+/** Parse `glm-5.4`, `glm-5.3-flash`, `glm-5`, `glm-4.6v` into a version pair. */
+function parseGlmVersion(modelId: string): { major: number; minor: number } | undefined {
+  const match = /^glm-(\d+)(?:\.(\d+))?/.exec(modelId);
+  return match ? { major: Number(match[1]), minor: Number(match[2] ?? 0) } : undefined;
 }
 
-/** GLM-5.2: first generation with `reasoning_effort` (extended value set). */
-function isEffortCapableModel(modelId: string): boolean {
-  return modelId.startsWith("glm-5.2") || isAlwaysThinkingModel(modelId);
+/**
+ * Classify a GLM model id into its reasoning dialect.
+ *
+ * Version-based instead of `startsWith("glm-5.3")` so a newly bundled model
+ * (glm-5.4) cannot silently fall through to the <= 5.1 toggle-only branch.
+ * Unknown GLM ids stay toggle-only — the safest, historically valid shape.
+ */
+export function glmReasoningDialect(modelId: string): GlmReasoningDialect | undefined {
+  if (!modelId.startsWith("glm-")) {
+    return undefined;
+  }
+  const version = parseGlmVersion(modelId);
+  if (!version) {
+    return "toggle-only";
+  }
+  if (version.major === 5 && version.minor === 3) {
+    return "forced";
+  }
+  if (version.major === 5 && version.minor === 2) {
+    return "extended-effort";
+  }
+  if (version.major > 5 || (version.major === 5 && version.minor >= 4)) {
+    return "standard-effort";
+  }
+  return "toggle-only";
+}
+
+/** GLM-5.3 (and its flash variants) reject `thinking.type: "disabled"`. */
+export function isForcedThinkingModel(modelId: string): boolean {
+  return glmReasoningDialect(modelId) === "forced";
 }
 
 /**
@@ -83,16 +126,20 @@ export function resolveReasoningParams(
   modelId: string,
   effort: ReasoningEffort,
 ): ResolvedReasoning {
-  if (!modelId.startsWith("glm-")) {
+  const dialect = glmReasoningDialect(modelId);
+  if (!dialect) {
     return {};
   }
 
-  const enabled: ReasoningThinking = { type: "enabled", clear_thinking: true };
-  const disabled: ReasoningThinking = { type: "disabled", clear_thinking: true };
+  // GLM-5.4+ defaults to preserved thinking; earlier models keep the
+  // historical `clear_thinking: true` (Coding Plan default).
+  const preserve = dialect === "standard-effort";
+  const enabled: ReasoningThinking = { type: "enabled", clear_thinking: !preserve };
+  const disabled: ReasoningThinking = { type: "disabled", clear_thinking: !preserve };
 
   // "off" — disable thinking wherever the model allows it.
   if (effort === "off") {
-    if (isAlwaysThinkingModel(modelId)) {
+    if (dialect === "forced") {
       // GLM-5.3 rejects `thinking.type: "disabled"` with a hard failure.
       // Official migration guidance: enabled + reasoning_effort "low".
       return {
@@ -102,24 +149,32 @@ export function resolveReasoningParams(
           "glm-5.3 cannot disable thinking — 'off' was sent as reasoning_effort 'low' (lightweight reasoning).",
       };
     }
-    // GLM ≤ 5.2: `thinking: disabled` + the `none` backup (verified shape —
-    // the exact payload this extension has always sent for these models).
+    if (dialect === "standard-effort") {
+      // 5.4 is not documented as forced; `none` is only verified for 5.2, so
+      // omit reasoning_effort rather than send an unconfirmed value.
+      return {
+        thinking: disabled,
+        notice:
+          "glm-5.4 thinking can be disabled — effort levels low/high/max apply when thinking is enabled.",
+      };
+    }
+    // GLM 5.2 / ≤ 5.1: `thinking: disabled` + the `none` backup (verified shape).
     return { thinking: disabled, reasoningEffort: "none" };
   }
 
-  if (isAlwaysThinkingModel(modelId)) {
-    // GLM-5.3: only low | high | max.
+  if (dialect === "forced" || dialect === "standard-effort") {
+    // GLM-5.3 and 5.4 expose low | high | max; medium is translated.
     if (effort === "medium") {
       return {
         thinking: enabled,
         reasoningEffort: "high",
-        notice: "glm-5.3 has no 'medium' effort — sent as 'high' (enhanced reasoning).",
+        notice: `${modelId} has no 'medium' effort — sent as 'high' (enhanced reasoning).`,
       };
     }
     return { thinking: enabled, reasoningEffort: effort };
   }
 
-  if (modelId.startsWith("glm-5.2")) {
+  if (dialect === "extended-effort") {
     // GLM-5.2 accepts the full extended value set; the server maps
     // low/medium → high and treats xhigh → max, transparently.
     return { thinking: enabled, reasoningEffort: effort };
@@ -156,7 +211,8 @@ export function effortSchemaProperty(modelId: string):
   if (!modelId.startsWith("glm-")) {
     return undefined;
   }
-  const efforts = isAlwaysThinkingModel(modelId)
+  const dialect = glmReasoningDialect(modelId);
+  const efforts = dialect === "forced" || dialect === "standard-effort"
     ? (["off", "low", "high", "max"] as const)
     : REASONING_EFFORTS;
   return {

@@ -2,14 +2,14 @@
 
 # 🧠 Z.AI for GitHub Copilot Chat
 
-### Use **15+ Z.AI GLM models** (GLM-5.3 flagship 1M context, GLM-5.2, GLM-4.7, free Flash + Vision) in GitHub Copilot Chat — **no Copilot Pro needed**
+### Use **16+ Z.AI GLM models** (GLM-5.4 flagship 1M context, GLM-5.3, GLM-5.2, GLM-4.7, free Flash + Vision) in GitHub Copilot Chat — **no Copilot Pro needed**
 
 **BYOK • Free tier included • Deep-research agent built in**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 [![VS Code](https://img.shields.io/badge/VS%20Code-1.120%2B-blue)](https://code.visualstudio.com/)
-[![Z.AI](https://img.shields.io/badge/Z.AI-GLM--5.3-4f46e5)](https://z.ai)
-[![Models](https://img.shields.io/badge/Models-15%2B-22c55e)](#-models)
+[![Z.AI](https://img.shields.io/badge/Z.AI-GLM--5.4-4f46e5)](https://z.ai)
+[![Models](https://img.shields.io/badge/Models-16%2B-22c55e)](#-models)
 [![Free Tier](https://img.shields.io/badge/Free%20Tier-Included-success)](#-models)
 
 **[Why bother](#-why-bother)** · **[Quick Start](#-quick-start)** · **[Models](#-models)** · **[Copilot vs This](#-github-copilot-vs-this-extension)** · **[Deep Research](#-deep-research)** · **[FAQ](#-faq)** · **[Community](#-community)**
@@ -20,12 +20,12 @@
 
 > ### 💡 The pitch
 >
-> **GitHub Copilot Chat is great, but you're locked to the models GitHub picks for you.** This extension lets you bring your own Z.AI API key and chat with GLM-5.3 (1M context), GLM-5.2, GLM-4.7, plus free Flash and Vision models — right inside the Copilot Chat you already use. No Copilot Pro subscription, no second editor. There's also a `@z-research` agent that fetches dozens of cited sources and writes you a report.
+> **GitHub Copilot Chat is great, but you're locked to the models GitHub picks for you.** This extension lets you bring your own Z.AI API key and chat with GLM-5.4 (1M context), GLM-5.3, GLM-5.2, GLM-4.7, plus free Flash and Vision models — right inside the Copilot Chat you already use. No Copilot Pro subscription, no second editor. There's also a `@z-research` agent that fetches dozens of cited sources and writes you a report.
 
 ```mermaid
 flowchart LR
     A["You, in VS Code"] -->|"type a prompt"| B[Copilot Chat]
-    B -->|"model picker"| C["Z.AI GLM-5.3 / 5.2 / 4.7 / Flash / Vision"]
+    B -->|"model picker"| C["Z.AI GLM-5.4 / 5.3 / 5.2 / 4.7 / Flash / Vision"]
     C -->|"your API key"| D["https://api.z.ai"]
     D -->|"streamed reply"| B
 ```
@@ -37,11 +37,11 @@ You already love Copilot Chat. Now imagine it powered by Z.AI's GLM models — a
 | | What you get |
 |---|---|
 | 💸 **Cost** | Free GitHub account + Z.AI API key. No Copilot Pro ($10/mo) or Pro+ ($39/mo) needed |
-| 🌍 **Models** | 15+ GLM models: GLM-5.3, GLM-5.2, GLM-5.1, GLM-5, GLM-4.7, GLM-4.6, GLM-4.5, Air, AirX |
+| 🌍 **Models** | 16+ GLM models: GLM-5.4, GLM-5.3, GLM-5.2, GLM-5.1, GLM-5, GLM-4.7, GLM-4.6, GLM-4.5, Air, AirX |
 | 🤖 **Agent Mode** | `@z-research` deep-research agent with dozens of cited sources |
-| 🧠 **1M context** | GLM-5.3 / GLM-5.2 hold ~1 million tokens — paste an entire repo or a book chapter |
+| 🧠 **1M context** | GLM-5.4 / GLM-5.3 / GLM-5.2 hold ~1 million tokens — paste an entire repo or a book chapter |
 | 💭 **Reasoning control** | Pick thinking depth per task via the **Thinking Effort** chips in the model picker (per model) or `zai.reasoningEffort` (global) — `off` / `low` / `medium` / `high` / `max`, translated per GLM generation |
-| 👁️ **Vision** | GLM-5.3-Flash, GLM-5V-Turbo, GLM-4.6V, GLM-4.6V-Flash read screenshots and diagrams |
+| 👁️ **Vision** | GLM-5.4, GLM-5.3-Flash, GLM-5V-Turbo, GLM-4.6V, GLM-4.6V-Flash read screenshots and diagrams |
 | 🆓 **Free models** | `glm-4.5-flash` (text) and `glm-4.6v-flash` (vision) are $0 on Z.AI |
 | 🔒 **Key storage** | Your API key is stored by VS Code (SecretStorage + `chatLanguageModels.json`), never sent anywhere but Z.AI |
 | 🔓 **Open source** | MIT, readable code, contributions welcome |
@@ -54,6 +54,7 @@ You already love Copilot Chat. Now imagine it powered by Z.AI's GLM models — a
 
 | | Copilot Free | Copilot Pro ($10/mo) | Copilot Pro+ ($39/mo) | **This Extension (BYOK)** |
 |---|:---:|:---:|:---:|:---:|
+| GLM-5.4 (1M context, multimodal) | ❌ | ❌ | ❌ | ✅ |
 | GLM-5.3 (1M context) | ❌ | ❌ | ❌ | ✅ |
 | GLM-5.2 / GLM-4.7 / GLM-5 / GLM-5.1 | ❌ | ❌ | ❌ | ✅ |
 | Vision models (GLM-4.6V) | ❌ | ❌ | ❌ | ✅ |
@@ -68,13 +69,14 @@ You pay Z.AI per-token (or use the free Flash models). No middleman subscription
 
 ## What Is This?
 
-**Z.AI for GitHub Copilot Chat** is a VS Code extension that registers [Z.AI](https://z.ai) GLM models (including **GLM-5.3**, **GLM-5.3-Flash**, **GLM-5.2**, **GLM-5.1**, **GLM-5**, and **GLM-4.7**) into **GitHub Copilot Chat** through the official VS Code *Language Model Chat Provider API*.
+**Z.AI for GitHub Copilot Chat** is a VS Code extension that registers [Z.AI](https://z.ai) GLM models (including **GLM-5.4**, **GLM-5.3**, **GLM-5.3-Flash**, **GLM-5.2**, **GLM-5.1**, **GLM-5**, and **GLM-4.7**) into **GitHub Copilot Chat** through the official VS Code *Language Model Chat Provider API*.
 
 You pick a Z.AI GLM model from the Copilot Chat model picker the same way you would pick GPT-4 or Claude. Enter your Z.AI API key once, and that's it. No Copilot Pro or Enterprise subscription needed.
 
 | Model | Context | Max Output | Vision | Description |
 |---|---:|---:|:---:|---|
-| **GLM-5.3** | 1M | 128K | ❌ | Newest flagship — coding +50% vs GLM-5.2, emergent cybersecurity skills. **Always thinks** (`off`/`medium` map to `low`/`high`) |
+| **GLM-5.4** | 1M | 128K | ✅ | New flagship — Loop Transformer, Generalized Coding (video/games/3D). Thinking can be disabled; `medium` → `high`; preserved thinking on |
+| **GLM-5.3** | 1M | 128K | ❌ | Previous flagship — coding +50% vs GLM-5.2, emergent cybersecurity skills. **Always thinks** (`off`/`medium` map to `low`/`high`) |
 | **GLM-5.2** | 1M | 128K | ❌ | Previous flagship, 1M context window, focused on coding and long-horizon tasks (auto-routed to GLM-5.3 by the Coding Plan) |
 | **GLM-5.1** | 200K | 128K | ❌ | Flagship tuned for long-horizon tasks |
 | **GLM-5** | 200K | 128K | ❌ | Latest GLM generation with agentic planning |
@@ -101,7 +103,7 @@ You pick a Z.AI GLM model from the Copilot Chat model picker the same way you wo
 - **Tool calling.** Tool schemas are forwarded using OpenAI‑compatible chat completions, so agents keep working.
 - **Reasoning debug.** Opt‑in `reasoning_content` logging to the Z.AI output channel, for when you want to see the model think out loud.
 - **One‑click diagnostics.** A markdown report showing exactly which models VS Code has registered.
-- **Vision bridge (beta).** Text-only GLM models can "see" images: the modlens CLI converts attached/pasted images into structured text evidence before each request. Run **`Z.AI: Setup Vision Bridge`** once, then turn it on or off anytime with **`Z.AI: Toggle Vision Bridge`** — no reload needed to disable. Native vision models (glm-5.3-flash, -v models) receive images inline with no setup. See [Vision & Images](#-vision--images) below.
+- **Vision bridge (beta).** Text-only GLM models can "see" images: the modlens CLI converts attached/pasted images into structured text evidence before each request. Run **`Z.AI: Setup Vision Bridge`** once, then turn it on or off anytime with **`Z.AI: Toggle Vision Bridge`** — no reload needed to disable. Native vision models (glm-5.4, glm-5.3-flash, -v models) receive images inline with no setup. See [Vision & Images](#-vision--images) below.
 - **Deep research agent.** The `@z-research` chat participant runs Z.AI's MCP Web Search and Web Reader across several iterations to produce a cited research report. See [Deep Research](#-deep-research) below.
 - **Progress you can actually see.** Each completed search query is pushed to the chat as a progress update, not one big batch at the end.
 - **Built to survive Z.AI's quirks.** The extension handles double‑encoded JSON responses, retries on rate‑limit (429) with rate‑limit‑aware exponential backoff (3s → 15s, up to 5 attempts), catches server overload (1305) with a longer cadence (4s → 20s, up to 6 attempts, ~90s), spaces request starts ≥750ms apart to defuse VS Code's parallel‑request bursts, recovers from prompt‑length errors (1261) by retrying without historical reasoning, and enforces a per‑call timeout so a single hung MCP call can't freeze your run.
@@ -489,6 +491,7 @@ VS Code and Copilot read separate input and output metadata fields for the UI. G
 
 | Model | Context window | Max output tokens | Vision |
 |---|---:|---:|:---:|
+| `glm-5.4` | 1M (1,000,000) | 128K (131,072) | ✅ |
 | `glm-5.3` | 1M (1,000,000) | 128K (131,072) | ❌ |
 | `glm-5.2` | 1M (1,000,000) | 128K (131,072) | ❌ |
 | `glm-4.7` | 200K (204,800) | 128K (131,072) | ❌ |
