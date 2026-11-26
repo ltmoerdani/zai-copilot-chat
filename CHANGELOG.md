@@ -6,13 +6,15 @@ All notable changes to the **Z.AI Copilot Chat** extension are documented here.
 
 ### Added
 
-- **GLM-5.4 support** — the new flagship (`glm-5.4`, announced 23 Nov 2026) is bundled with its official **1M context / 128K output** limits and native image/video/file input. It is advertised even when the live `/models` call fails, and routed through the same Coding Plan endpoint as the rest of the lineup. Note: Z.AI still lists the standard Model API for 5.4 as "coming soon"; a live probe with a Coding Plan key is pending. Full research and integration notes: [`doc/glm-5.4-support.md`](./doc/glm-5.4-support.md).
+- **GLM-5.4 support** — the new flagship (`glm-5.4`, announced 23 Nov 2026) is bundled with its official **1M context / 128K output** limits and native image/video/file input. It is advertised even when the live `/models` call fails, and routed through the same Coding Plan endpoint as the rest of the lineup. Live-confirmed working by the user on 26 Nov 2026 (Z.AI announcement email received). Full research and integration notes: [`doc/glm-5.4-support.md`](./doc/glm-5.4-support.md).
 
 - **`zai.thinkingGranularity` setting (`coalesced` | `per-delta`)** — controls how streamed reasoning is grouped before it reaches Copilot Chat. `coalesced` (default) buffers until ~320 chars or 250 ms, so a long answer produces a handful of blocks. `per-delta` forwards every `reasoning_content` delta immediately for the most granular live view; because parts share a stable id, they still grow a single reasoning block instead of reproducing the old `Thought for 1s` striping. Only applies when `#zai.showThinking#` is on; takes effect on the next request without a reload. Implemented in the pure `ThinkingBuffer` module (`createThinkingBuffer`), so both modes are unit-tested.
 
 ### Changed
 
 - **Reasoning dialect detection is now version-based** — `src/reasoning.ts` classifies GLM ids into forced (5.3), standard-effort (5.4+), extended-effort (5.2) and toggle-only (≤5.1) instead of `startsWith("glm-5.3")`. This prevents a newly bundled model from silently falling into the ≤5.1 branch (no `reasoning_effort`, `off` → `none`). GLM-5.4 sends `clear_thinking: false` per Z.AI's new default; earlier models keep `true`. Five new unit tests cover the 5.4 mapping.
+
+- **Documentation reconciled for the new flagship** — `doc/glm-5.3-support.md` is marked as the 0.5.0 historical record and linked to its 5.4 successor; the reasoning, model-picker, vision-bridge and thinking-leak notes now describe the 5.4 dialect and native-vision behaviour. README settings/troubleshooting copy and the stale test count were corrected.
 
 ### Fixed
 

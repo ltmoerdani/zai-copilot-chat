@@ -1,6 +1,6 @@
 # GLM-5.4 Support
 
-> **Status:** ✅ Implemented (live API probe still pending)<br>
+> **Status:** ✅ Implemented + live-confirmed by user (26 Nov 2026)<br>
 > **Date:** 26 November 2026<br>
 > **Extension version:** 0.7.0 (unreleased addition)<br>
 > **Sources:** official Z.AI docs + blog, retrieved 2026-11-26
@@ -23,11 +23,11 @@ GLM-5.4 was announced on **2026-11-23** ([blog](https://z.ai/blog/glm-5.4)) as Z
 | Throughput | up to 200 tok/s off-peak, 70–80 tok/s at peak | GLM-5.4 docs |
 | Coding Plan quota | 1.5× GLM-5.3 on weekly plans | GLM-5.4 docs |
 
-### Availability caveat
+### Availability (updated 26 Nov 2026)
 
-The GLM-5.4 docs say: *"GLM-5.4 is now available to all GLM Coding Plan users… The Model API will be made available upon completion of the security assessment."* The blog likewise lists **API (Coming Soon)**. Consistently, `glm-5.4` is **not** in the [Chat Completion OpenAPI enum](https://docs.z.ai/api-reference/llm/chat-completion.md) (which still tops out at `glm-5.3` / `glm-5.3-flashx`) and is absent from the [pricing page](https://docs.z.ai/guides/overview/pricing.md).
+At research time the docs said: *"GLM-5.4 is now available to all GLM Coding Plan users… The Model API will be made available upon completion of the security assessment."* The blog likewise listed **API (Coming Soon)**, and `glm-5.4` was absent from the [Chat Completion OpenAPI enum](https://docs.z.ai/api-reference/llm/chat-completion.md) and the [pricing page](https://docs.z.ai/guides/overview/pricing.md).
 
-This extension calls `https://api.z.ai/api/coding/paas/v4` — the **Coding Plan** endpoint — so the model is expected to work for Coding Plan subscribers. A live probe with a real key is still required before claiming general Model API availability.
+**Superseded by user report:** the model is now active, the user has successfully tried it through this extension, and Z.AI sent an announcement email. This extension calls `https://api.z.ai/api/coding/paas/v4` (the Coding Plan endpoint), which is the path that was confirmed working. The docs snapshot above is kept only as the evidence trail for why the integration was initially cautious.
 
 ---
 
@@ -42,7 +42,7 @@ This extension calls `https://api.z.ai/api/coding/paas/v4` — the **Coding Plan
 | `off` | `thinking: disabled`, **no** `reasoning_effort` | `none`/`minimal` are only verified for 5.2; avoid sending an unconfirmed value to 5.4 |
 | `medium` | translated to `high` with a notice | 5.3 exposes only `low`/`high`/`max`; conservative for 5.4 until probed |
 | `clear_thinking` | **`false`** for 5.4+ | Official default from 5.4 onward; earlier models keep `true` |
-| Research synthesis model | stays `glm-5.3` | Avoid depending on a model whose Model API is still "coming soon" |
+| Research synthesis model | stays `glm-5.3` | Proven default; 5.4 is available for manual selection and can become the default after a dedicated research-quality comparison |
 
 The old `startsWith("glm-5.3")` check was replaced by a version-based classifier (`glmReasoningDialect`) in the pure `src/reasoning.ts` module. Without this, `glm-5.4` would have fallen into the ≤5.1 toggle-only branch: no `reasoning_effort`, and `off` would have sent `reasoning_effort: "none"`.
 
@@ -60,18 +60,28 @@ The old `startsWith("glm-5.3")` check was replaced by a version-based classifier
 | `src/reasoning.ts` | version-based `glmReasoningDialect`, 5.4 standard-effort branch, `clear_thinking: false` for 5.4+ |
 | `src/test/reasoning.test.ts` | 5 new tests (off / low-high-max / medium / enum / describeReasoning) |
 | `package.json` | 16+ model count, 5.4 keywords + copy |
-| `README.md` | model tables, badges, feature copy |
+| `README.md` | model tables, badges, feature copy; settings, troubleshooting, vision and test-count copy reconciled |
 | `CHANGELOG.md` | Unreleased entry |
+| `doc/glm-5.3-support.md` | marked as the 0.5.0 historical record, linked to this successor |
+| `doc/reasoning-effort-picker.md`, `doc/model-picker-thinking-effort.md` | dialect tables updated with the 5.4 column |
+| `doc/vision-bridge-toggle.md`, `doc/zai-thinking-leak-fix.md`, `doc/error-1261-429-fix.md` | native-vision / `clear_thinking` / endpoint claims scoped to their dates |
 
 ---
 
 ## 4. Verification
 
 - `npm test` → tsc clean, all tests pass (199 total: 194 previous + 5 new).
-- **Pending live probe** (needs a Coding Plan key):
-  1. `GET https://api.z.ai/api/coding/paas/v4/models` → confirm `glm-5.4` is listed.
-  2. One streaming chat request with `reasoning_effort: high` → confirm no "model not found" and `reasoning_content` arrives.
-  3. One request with an attached image → confirm native multimodal input is accepted.
-  4. One `off` request → confirm `thinking: disabled` without `reasoning_effort` is accepted.
+- **Live confirmation (user, 26 Nov 2026):** `glm-5.4` is active and works through the extension's Coding Plan endpoint; Z.AI announcement email received.
+- **Optional remaining probes** (not explicitly reported): attached-image request, and an `off` request to confirm `thinking: disabled` without `reasoning_effort` is accepted.
 
-If the probe shows 5.4 rejects `disabled`, flip its dialect to `forced` (same handling as 5.3) and re-run the tests.
+If a future probe shows 5.4 rejects `disabled`, flip its dialect to `forced` (same handling as 5.3) and re-run the tests.
+
+---
+
+## 5. Related documents
+
+- [`doc/glm-5.3-support.md`](./glm-5.3-support.md) — the previous flagship; retained as the 0.5.0 implementation record.
+- [`doc/reasoning-effort-picker.md`](./reasoning-effort-picker.md) — per-generation reasoning dialect table.
+- [`doc/model-picker-thinking-effort.md`](./model-picker-thinking-effort.md) — per-model picker schema and enum decisions.
+- [`doc/vision-bridge-toggle.md`](./vision-bridge-toggle.md) — native vision pass-through vs the modlens bridge.
+- [`doc/zai-thinking-leak-fix.md`](./zai-thinking-leak-fix.md) — the four-layer reasoning-suppression defense this dialect work builds on.

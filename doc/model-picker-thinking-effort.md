@@ -101,14 +101,15 @@ Implication for us, two options (either works):
 
 Our `resolveReasoningParams` is already a **superset** of OpenCode's GLM strategy, so the per-pick values map 1:1:
 
-| Picker value | glm-5.3+ (forced) | glm-5.2 | glm ≤ 5.1 |
-|---|---|---|---|
-| `off` | → `enabled` + `low` (+notice) | `disabled` + `none` | `disabled` + `none` |
-| `low` / `medium` / `high` / `max` | full support (`medium` → `high` +notice) | full support | toggle-only (notice) |
+| Picker value | glm-5.4 (standard effort) | glm-5.3 (forced) | glm-5.2 | glm ≤ 5.1 |
+|---|---|---|---|---|
+| `off` | `disabled`, no effort field (+notice) | → `enabled` + `low` (+notice) | `disabled` + `none` | `disabled` + `none` |
+| `low` / `medium` / `high` / `max` | full support (`medium` → `high` +notice) | full support (`medium` → `high` +notice) | full support | toggle-only (notice) |
 
 One design decision diverges from OpenCode: they hide `off` entirely for GLM 5.3 (schema only `high | max`). We instead **expose `off` and translate it to `low` with a notice** — because our users rely on the quota-saving "lightweight reasoning" mode. Keep our behavior; the schema enum per model should be:
 
 - `glm-5.3*`: `off | low | high | max` (default `off` — matches our global default)
+- `glm-5.4+`: `off | low | high | max` (default `off`; `medium` → `high`, `off` disables thinking)
 - other GLM: `off | low | medium | high | max` (default `off`)
 
 ## 6. Implementation Plan
@@ -141,4 +142,4 @@ One design decision diverges from OpenCode: they hide `off` entirely for GLM 5.3
 ## 8. Sources
 
 - Local clone `~/Startup/opencode-copilot-chat`: `src/thinking/glm.ts`, `src/thinking/schema.ts`, `src/provider/settings.ts` (`modelConfigurationSchema`, `getRequestModelConfiguration`), `src/provider/modelInfo.ts` (attachment), `src/vscode.proposed.chatProvider.d.ts` (type contract, version 6).
-- This repo: `src/reasoning.ts`, `src/extension.ts` (model advertisement ~1265–1345, request build ~1699–1713, QuickPick ~2755–2823), `doc/reasoning-effort-picker.md` (dialect table + evidence links: docs.z.ai `concept-param.md`, `glm-5.3.md`, `thinking-mode.md`).
+- This repo: `src/reasoning.ts`, `src/extension.ts` (model advertisement ~1265–1345, request build ~1699–1713, QuickPick ~2755–2823), `doc/reasoning-effort-picker.md` (dialect table + evidence links: docs.z.ai `concept-param.md`, `glm-5.3.md`, `glm-5.4.md`, `thinking-mode.md`).

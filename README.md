@@ -113,7 +113,7 @@ You pick a Z.AI GLM model from the Copilot Chat model picker the same way you wo
 
 ## 👁 Vision & Images
 
-The Z.AI coding endpoint only accepts text — every other BYOK provider can forward image bytes, but here a pasted screenshot would be silently dropped. The vision bridge closes that gap: before each request, the [modlens](https://github.com/liustack/modlens) CLI reads the image and returns structured text evidence (summary, OCR, layout regions, entities/relations, uncertainty) which is injected into the conversation. The endpoint still receives pure text, so request compatibility is unchanged.
+Native multimodal models (`glm-5.4`, `glm-5.3-flash`, `-v` models) accept image bytes inline on the Z.AI coding endpoint. For text-only GLM models the endpoint still receives text only, so a pasted screenshot would be silently dropped. The vision bridge closes that gap for those models: before each request, the [modlens](https://github.com/liustack/modlens) CLI reads the image and returns structured text evidence (summary, OCR, layout regions, entities/relations, uncertainty) which is injected into the conversation. Request compatibility is unchanged.
 
 ```mermaid
 flowchart LR
@@ -310,7 +310,7 @@ The quota is fetched from `https://api.z.ai/api/monitor/usage/quota/limit` and a
 | `zai.maxTokens` | `number` | `0` | Max output token override. `0` uses the per-model bundled maximum. |
 | `zai.maxInputTokens` | `number` | `0` | Context window override. `0` uses the per-model bundled context size. 128K-tier models advertise 75% of the window (96K) so VS Code compacts before the server-side prompt limit (Z.AI error 1261) is hit. |
 | `zai.debugReasoning` | `boolean` | `false` | Write provider `reasoning_content` to **Output → Z.AI** for debugging |
-| `zai.requestTimeout` | `number` | `180000` | Connection timeout in ms. Auto-scaled **1.5×** for 200K flagship models (glm-5.3/5.2/5.1/5/4.7) and capped at 300000ms. Inactivity timer scales the same way (90–180s window). |
+| `zai.requestTimeout` | `number` | `180000` | Connection timeout in ms. Auto-scaled **1.5×** for 200K/1M flagship models (glm-5.4/5.3/5.2/5.1/5/4.7) and capped at 300000ms. Inactivity timer scales the same way (90–180s window). |
 | `zai.reasoningEffort` | `string` | `off` | **Global** thinking depth for GLM models, translated per generation: **`off`** disables thinking (glm-5.3 maps to `low` — it cannot disable thinking), **`low`** lightweight, **`medium`** balanced (5.3 runs `high`), **`high`** enhanced — good default for coding, **`max`** deepest (slowest, most tokens). Reasoning is billed as output, so lowering this is the biggest quota saver. A per-model **Thinking Effort** pick in the model picker overrides this global setting per request. See [`doc/model-picker-thinking-effort.md`](./doc/model-picker-thinking-effort.md). |
 | `zai.verboseLogs` | `boolean` | `false` | Emit verbose diagnostics to **Output → Z.AI** (model advertisement calls, token budget, timeout configuration, per-request lifecycle). Keep off for a clean log: only errors, retries, quota and one `[usage]` line per request are shown. |
 | `zai.maxRetries` | `number` | `2` | Automatic retries on transient errors (fetch failed, timeout, 5xx) with exponential backoff (1s → max 10s + jitter). **429 rate limits** get a dedicated cadence: 3s → 6s → 12s → 15s (cap) + jitter and 2 extra attempts (up to 5 total). **1305 overload** gets an even longer cadence: 4s → 20s (cap) + 3 extra attempts (up to 6 total, ~90s), since Z.AI overloads can persist >1 minute. |
@@ -324,7 +324,7 @@ The quota is fetched from `https://api.z.ai/api/monitor/usage/quota/limit` and a
 | `zai.research.maxIterations` | `number` | `5` | Max query-expansion iterations before synthesis (`1`–`10`). |
 | `zai.research.concurrency` | `number` | `3` | Parallel MCP calls during search + read phases. Higher is faster but may hit the Z.AI MCP rate limit (~3-5 req/s safe). |
 | `zai.research.cacheTTL` | `number` | `3600` | Cache TTL in seconds for Z.AI search + read results. `0` disables caching. |
-| `zai.research.synthesisModel` | `string` | `glm-5.3` | Z.AI model used for planning queries and synthesising the final report. Use a high-context model (e.g. glm-5.3 with 1M context) for deep research. |
+| `zai.research.synthesisModel` | `string` | `glm-5.3` | Z.AI model used for planning queries and synthesising the final report. Use a high-context model (e.g. glm-5.4 or glm-5.3 with 1M context) for deep research. |
 | `zai.research.webSearchToolName` | `string` | `web_search_prime` | VS Code tool name for the Z.AI Web Search MCP server. The default matches the snake_case form VS Code exposes (e.g. `mcp_mcp-web-searc_web_search_prime`). Override if VS Code's MCP tool name format changes. |
 | `zai.research.webReaderToolName` | `string` | `webReader` | VS Code tool name for the Z.AI Web Reader MCP server. Default matches the camelCase form VS Code exposes. Override if VS Code's MCP tool name format changes. |
 
@@ -346,7 +346,7 @@ If you want to configure a different model for utility tasks, set `chat.utilityS
 
 ### "Request timed out for glm-5.1" / "Connection timed out after …"
 
-Flagship 200K-context models (`glm-5.3`, `glm-5.2`, `glm-5.1`, `glm-5`, `glm-5-turbo`, `glm-4.7`) have noticeably higher cold-start latency than the smaller models. On long or busy sessions they can take 60 to 120s to send the **first token**. GLM-5.3 additionally **always thinks** — if responses feel slow (or the quota drains fast), lower `zai.reasoningEffort` (default `off`; glm-5.3 runs it as `low`).
+Flagship 200K/1M-context models (`glm-5.4`, `glm-5.3`, `glm-5.2`, `glm-5.1`, `glm-5`, `glm-5-turbo`, `glm-4.7`) have noticeably higher cold-start latency than the smaller models. On long or busy sessions they can take 60 to 120s to send the **first token**. GLM-5.3 additionally **always thinks** — if responses feel slow (or the quota drains fast), lower `zai.reasoningEffort` (default `off`; glm-5.3 runs it as `low`).
 
 **The extension already mitigates this automatically:**
 
@@ -547,7 +547,7 @@ npx tsx --test src/test/quota.test.ts
 npm test
 ```
 
-The `npm test` runner covers 9 `vscode`-free pure modules: `mcpInputBuilders` (5), `mcpResponseParser` (15), `mcpRateLimit` (6), `mcpTimeout` (5), `mcpToolNameResolver` (9), `junkUrlFilter` (10), `ranker` (5), `budget` (5), `cache` (5), plus URL dedup (5). **75 tests, 100% pass rate, runs in ~600ms.**
+The `npm test` runner covers the `vscode`-free pure modules (research, vision, quota, apiKeyState, reasoning, thinkingBuffer). **199 tests, 100% pass rate, runs in ~600ms.**
 
 ---
 
