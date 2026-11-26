@@ -6,6 +6,19 @@
 > **Severity:** High — every button and gear icon in the Z.AI group of **Chat → Language Models** was inert: **Open in Language Models (JSON)**, **Rename Group**, **Update API Key**, and **Delete** all did nothing when clicked
 > **Root Cause:** VS Code synthesizes a group for any vendor that has models but no stored group, naming it after the vendor's `displayName`. The gear menu is built from that **synthesized** name (`"Z.AI"`), but every handler looks the group up in the **real** `chatLanguageModels.json` — where no `zai` entry existed. The lookup returns `undefined`, the handler throws `Language model provider group Z.AI for vendor zai not found.`, and the surrounding `catch` swallows it. Result: a fully populated menu where every item silently does nothing.
 
+> [!WARNING]
+> **Superseded in 0.6.4 — the "mirror the key as a `${input:chat.lm.secret.*}` placeholder" fix below no longer exists.**
+>
+> It cannot work. VS Code resolves those placeholders through `_secretStorageService.get("chat.lm.secret.<hex>")`, i.e. its **application-scoped** secret storage, while `context.secrets` writes the **extension-scoped** namespace:
+>
+> ```
+> secret://chat.lm.secret.-7242db30                                     ← VS Code's own
+> secret://{"extensionId":"ltmoerdani.zai-copilot-chat",
+>           "key":"chat.lm.secret.zai-1a09c0f5e9b"}                     ← what the mirror wrote
+> ```
+>
+> A group written this way has an unresolvable configuration, and VS Code hands the unresolved value back to the provider — which is how `zai.apiKey` was poisoned and every request started returning `401 token expired or incorrect`. Sections 6–7 below are kept only as a record of VS Code's group-resolution behaviour. 0.6.4 removed `ensureLanguageModelsGroup()` and all `chatLanguageModels.json` I/O; the `zai` group must be created through VS Code itself (`+ Add Models…`). See [`doc/api-key-401-token-expired.md`](./api-key-401-token-expired.md).
+
 ---
 
 ## Table of Contents
