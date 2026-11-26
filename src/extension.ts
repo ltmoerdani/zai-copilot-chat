@@ -38,6 +38,20 @@ import {
   planApiKeyClear,
 } from "./apiKeyState";
 import {
+  coerceByokAdoptionState,
+  decideByokAdoption,
+  describeApiKey,
+  describeApiKeyProblem,
+  fingerprintApiKey,
+  formatApiKeyShape,
+  initialByokAdoptionState,
+  markExtensionWrite,
+  markKeyForgotten,
+  type ApiKeyShape,
+  type ApiKeySource,
+  type ByokAdoptionState,
+} from "./apiKeyPolicy";
+import {
   isReasoningEffort,
   resolveReasoningParams,
   describeReasoning,
@@ -47,6 +61,8 @@ import {
 
 const VENDOR = "zai";
 const SECRET_KEY = "zai.apiKey";
+/** globalState key holding {@link ByokAdoptionState} (fingerprints only, no key material). */
+const BYOK_ADOPTION_STATE_KEY = "zai.byokAdoptionState";
 const API_BASE_URL = "https://api.z.ai/api/coding/paas/v4";
 const CHAT_COMPLETIONS_URL = `${API_BASE_URL}/chat/completions`;
 const MODELS_URL = `${API_BASE_URL}/models`;
@@ -305,13 +321,17 @@ export function activate(context: vscode.ExtensionContext) {
   // VS Code 1.128 changed BYOK utility model defaults — show a one-time notice if not configured.
   checkUtilityModelConfiguration(context);
 
-  // Make VS Code's own Language Models actions (Update API Key / Rename /
-  // Delete) functional. Without a real `zai` group in chatLanguageModels.json,
-  // VS Code synthesizes a group named after the display name ("Z.AI") and
-  // builds the gear menu from it, but every handler looks the group up in the
-  // real file and throws — the error is swallowed, so all menu items appear
-  // dead. Deferred so activation is never blocked by filesystem work.
-  queueMicrotask(() => void provider.ensureLanguageModelsGroupForExistingKey());
+  // NOTE (0.6.4): this extension deliberately does NOT write
+  // `chatLanguageModels.json`. 0.6.3 did, to "fix" the Language Models gear
+  // menu, by mirroring the key into a `${input:chat.lm.secret.*}` placeholder.
+  // That cannot work: VS Code resolves those placeholders from its own
+  // (application-scoped) secret storage, while `context.secrets` writes the
+  // extension-scoped namespace — `secret://{"extensionId":…}` instead of
+  // `secret://chat.lm.secret.<hex>`. The mirrored secret was therefore
+  // unreadable by VS Code, which then handed the *unresolved* value back to
+  // this extension, poisoning `zai.apiKey`. Users now create the group through
+  // VS Code itself ("+ Add Models…"), which is the only path that produces a
+  // resolvable secret.
 }
 
 /**
@@ -340,9 +360,17 @@ async function logActivationDiagnostics(
     lines.push(`${ts} [activate] VS Code version: ${vscode.version}`);
 
     const apiKey = await context.secrets.get(SECRET_KEY);
+    const keyShape = describeApiKey(apiKey);
     lines.push(
-      `${ts} [activate] SecretStorage "${SECRET_KEY}": ${apiKey ? `present (len=${apiKey.length})` : "MISSING — add Z.AI via Language Models ('+ Add Models…') then reload"}`,
+      `${ts} [activate] SecretStorage "${SECRET_KEY}": ${formatApiKeyShape(keyShape)}`,
     );
+    const keyProblem = describeApiKeyProblem(keyShape);
+    if (keyProblem) {
+      lines.push(
+        `${ts} [activate] ⚠ stored key looks wrong — ${keyProblem}. ` +
+          `Run 'Z.AI: Set / Update API Key' to replace it.`,
+      );
+    }
 
     // selectChatModels may return [] on the same tick activation runs because
     // VS Code has not yet queried the provider. Give it a short grace period.
@@ -742,6 +770,11 @@ class ZaiProvider implements vscode.LanguageModelChatProvider<ZaiModel> {
   private readonly reasoningContentByToolCallId = new Map<string, string>();
   /** Tracks whether a BYOK group (from VS Code's Manage Language Models) has been observed. */
   private hasByokGroupConfigured = false;
+  /** Last BYOK-sourced key observed in this session (used as a request fallback). */
+  private byokApiKey: string | undefined;
+  /** Fingerprint bookkeeping that decides when a BYOK key may replace the stored key. */
+  private byokAdoptionState: ByokAdoptionState = initialByokAdoptionState();
+  private byokAdoptionStateLoaded = false;
   private outputChannel: vscode.OutputChannel | undefined;
 
   constructor(
@@ -788,6 +821,93 @@ class ZaiProvider implements vscode.LanguageModelChatProvider<ZaiModel> {
   /** Record that VS Code's BYOK configuration has provided a key. */
   private async markByokGroupConfigured(): Promise<void> {
     this.hasByokGroupConfigured = true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // API key storage policy (see src/apiKeyPolicy.ts for the incident write-up)
+  // ---------------------------------------------------------------------------
+
+  private async loadByokAdoptionState(): Promise<ByokAdoptionState> {
+    if (!this.byokAdoptionStateLoaded) {
+      this.byokAdoptionState = coerceByokAdoptionState(
+        this.context.globalState.get<unknown>(BYOK_ADOPTION_STATE_KEY),
+      );
+      this.byokAdoptionStateLoaded = true;
+    }
+    return this.byokAdoptionState;
+  }
+
+  private async persistByokAdoptionState(next: ByokAdoptionState): Promise<void> {
+    this.byokAdoptionState = next;
+    this.byokAdoptionStateLoaded = true;
+    await this.context.globalState.update(BYOK_ADOPTION_STATE_KEY, next);
+  }
+
+  /**
+   * Store a key in SecretStorage and record where it came from.
+   *
+   * Refuses values that cannot be a Z.AI key — most importantly the
+   * `${input:chat.lm.secret.*}` placeholders VS Code can hand back when a
+   * group's secret is unresolvable. Persisting one of those is what turned a
+   * single bad read into "every request returns 401" in 0.6.3.
+   */
+  private async storeApiKey(
+    value: string,
+    source: Exclude<ApiKeySource, "none">,
+    byokFingerprint?: string,
+  ): Promise<boolean> {
+    const shape = describeApiKey(value);
+    if (!shape.plausible) {
+      this.log(
+        `Refusing to store an unusable API key — ${describeApiKeyProblem(shape) ?? "value rejected by policy"} (${formatApiKeyShape(shape, "candidate")}, source=${source}).`,
+      );
+      return false;
+    }
+
+    await this.context.secrets.store(SECRET_KEY, value.trim());
+    const state = await this.loadByokAdoptionState();
+    await this.persistByokAdoptionState(
+      source === "byok"
+        ? decideByokAdoption(state, shape.fingerprint).state
+        : markExtensionWrite(state, shape.fingerprint, byokFingerprint),
+    );
+    this.log(`Stored API key (${formatApiKeyShape(shape, `source=${source}`)}).`);
+    return true;
+  }
+
+  /**
+   * Resolve the key for a chat request.
+   *
+   * Priority: SecretStorage (the single store this extension can write
+   * reliably, kept fresh by {@link storeApiKey}) → the BYOK key observed in
+   * this session → the key captured when the model was last advertised.
+   * The shape is validated so a poisoned value fails with an explanation
+   * instead of an opaque 401 from Z.AI.
+   */
+  private async resolveRequestApiKey(modelId: string): Promise<{
+    apiKey: string | undefined;
+    source: ApiKeySource;
+    shape: ApiKeyShape;
+  }> {
+    const stored = await this.context.secrets.get(SECRET_KEY);
+    const candidates: Array<{ value: string | undefined; source: ApiKeySource }> = [
+      { value: stored, source: "extension" },
+      { value: this.byokApiKey, source: "byok" },
+      { value: this.apiKeysByModelId.get(modelId), source: "extension" },
+    ];
+
+    for (const candidate of candidates) {
+      const shape = describeApiKey(candidate.value);
+      if (shape.plausible && candidate.value) {
+        if (candidate.source !== "extension" || candidate.value !== stored) {
+          this.log(`Using API key from ${candidate.source} (${formatApiKeyShape(shape)}).`);
+        }
+        return { apiKey: candidate.value.trim(), source: candidate.source, shape };
+      }
+    }
+
+    const storedShape = describeApiKey(stored);
+    return { apiKey: undefined, source: "none", shape: storedShape };
   }
 
   private async clearConfiguredProviderApiKey(): Promise<string[]> {
@@ -858,6 +978,8 @@ class ZaiProvider implements vscode.LanguageModelChatProvider<ZaiModel> {
       [
         { label: "$(key) Set / Update API Key (stored by this extension)", action: "setKey" as const },
         { label: "$(gear) Open Language Models (BYOK)…", action: "configure" as const },
+        { label: "$(info) Show stored key info (length, shape, fingerprint)", action: "info" as const },
+        { label: "$(trash) Forget stored API key", action: "forget" as const },
         { label: "$(trash) Clear Legacy API Key (SecretStorage)", action: "clear" as const },
         { label: "$(plug) Test Connection", action: "test" as const },
         { label: "$(refresh) Refresh Models", action: "refresh" as const },
@@ -865,11 +987,23 @@ class ZaiProvider implements vscode.LanguageModelChatProvider<ZaiModel> {
       ],
       {
         title: "Manage Z.AI",
-        placeHolder: "Choose an action"
+        placeHolder: describeApiKey(apiKey).present
+          ? `Stored key: ${formatApiKeyShape(describeApiKey(apiKey))}`
+          : "Choose an action"
       }
     );
 
     if (!choice) {
+      return;
+    }
+
+    if (choice.action === "info") {
+      await this.showStoredKeyInfo();
+      return;
+    }
+
+    if (choice.action === "forget") {
+      await this.forgetStoredApiKey();
       return;
     }
 
@@ -898,6 +1032,8 @@ class ZaiProvider implements vscode.LanguageModelChatProvider<ZaiModel> {
 
       await this.context.secrets.delete(SECRET_KEY);
       this.hasByokGroupConfigured = false;
+      this.byokApiKey = undefined;
+      await this.persistByokAdoptionState(markKeyForgotten(await this.loadByokAdoptionState()));
       this.changeEmitter.fire();
 
       const cleared = Array.from(allKeys).map((key) => this.maskApiKey(key));
@@ -923,16 +1059,21 @@ class ZaiProvider implements vscode.LanguageModelChatProvider<ZaiModel> {
   }
 
   async testConnection(): Promise<void> {
-    const apiKey = await this.context.secrets.get(SECRET_KEY);
+    const resolved = await this.resolveRequestApiKey("");
+    const apiKey = resolved.apiKey;
+    const shape = resolved.shape;
     if (!apiKey) {
       vscode.window.showErrorMessage(
-        'Z.AI: No API key configured. Add the provider via Language Models ("+ Add Models…" → Z.AI) first.',
+        `Z.AI: no usable API key — ${describeApiKeyProblem(shape) ?? "nothing is stored"}. ` +
+          `Run 'Z.AI: Set / Update API Key' (or add the provider via Language Models, "+ Add Models…" → Z.AI).`,
       );
       return;
     }
 
     const statusBar = vscode.window.setStatusBarMessage(`$(loading~spin) Testing Z.AI connection...`);
-    this.logVerbose(`Testing connection to ${CHAT_COMPLETIONS_URL}`);
+    this.log(
+      `Testing connection to ${CHAT_COMPLETIONS_URL} using ${formatApiKeyShape(shape, `key from ${resolved.source}`)}`,
+    );
 
     try {
       const response = await fetch(CHAT_COMPLETIONS_URL, {
@@ -978,145 +1119,141 @@ class ZaiProvider implements vscode.LanguageModelChatProvider<ZaiModel> {
   }
 
   /**
-   * Ensure a REAL `zai` group exists in VS Code's `chatLanguageModels.json`.
-   *
-   * WHY THIS IS REQUIRED: VS Code's Language Models tree synthesizes a group
-   * for any vendor that has models but no stored group:
-   *
-   *   // addVendorModels()
-   *   let r = { group: n.group ?? { vendor: e.vendor, name: e.displayName }, vendor: e };
-   *
-   * The gear menu is then built from that SYNTHESIZED name (`"Z.AI"`), but
-   * every handler looks the group up in the real configuration file:
-   *
-   *   getLanguageModelsProviderGroups().find(a => a.vendor === o && a.name === e)
-   *
-   * With no `zai` entry in `chatLanguageModels.json`, that `find()` returns
-   * `undefined` and the handler throws
-   * `Language model provider group Z.AI for vendor zai not found.` — which the
-   * surrounding `catch` swallows, so the UI looks completely dead: every menu
-   * item (Open in Language Models (JSON), Rename Group, Update API Key,
-   * Delete) appears to do nothing when clicked.
-   *
-   * Writing a real group makes the names match, so all four actions work.
-   * The group stores the key as a `${input:chat.lm.secret.*}` placeholder,
-   * which is the format VS Code itself writes.
-   */
-  private async ensureLanguageModelsGroup(): Promise<void> {
-    try {
-      const groups = await this.readLanguageModelsGroups();
-      if (groups.some((g) => g.vendor === VENDOR)) {
-        return;
-      }
-
-      const apiKey = await this.context.secrets.get(SECRET_KEY);
-      if (!apiKey) {
-        return;
-      }
-
-      // Mirror the key into VS Code's own secret storage and reference it with
-      // the `${input:...}` placeholder VS Code uses for BYOK groups.
-      const secretName = `chat.lm.secret.zai-${Date.now().toString(16)}`;
-      await this.context.secrets.store(secretName, apiKey.trim());
-
-      groups.push({
-        name: "Z.AI",
-        vendor: VENDOR,
-        apiKey: `\${input:${secretName}}`,
-      });
-      await this.writeLanguageModelsGroups(groups);
-      this.log(
-        `Created the "Z.AI" group in chatLanguageModels.json so VS Code's Language Models actions (Update API Key / Delete) work.`,
-      );
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      this.log(`Could not create the Z.AI group in chatLanguageModels.json: ${message}`);
-    }
-  }
-
-  /**
-   * Public wrapper so activation can create the group for users who already
-   * have a key stored (see {@link ensureLanguageModelsGroup}).
-   */
-  async ensureLanguageModelsGroupForExistingKey(): Promise<void> {
-    await this.ensureLanguageModelsGroup();
-  }
-
-  /**
-   * Absolute path of VS Code's `chatLanguageModels.json`.
-   *
-   * Derived from `context.globalStorageUri`, which VS Code resolves to
-   * `<user-data-dir>/User/globalStorage/<extension-id>` on every platform
-   * (including portable installs and custom `--user-data-dir`). Walking up two
-   * levels yields `<user-data-dir>/User`, so no `process.env` / `process.platform`
-   * probing is needed — that probing was both platform-fragile and the source
-   * of the `Cannot find name 'process'` diagnostics.
-   */
-  private languageModelsConfigUri(): vscode.Uri {
-    const userDir = vscode.Uri.joinPath(this.context.globalStorageUri, "..", "..");
-    return vscode.Uri.joinPath(userDir, "chatLanguageModels.json");
-  }
-
-  /** Read `chatLanguageModels.json`, tolerating a missing or malformed file. */
-  private async readLanguageModelsGroups(): Promise<Array<Record<string, unknown>>> {
-    const uri = this.languageModelsConfigUri();
-    try {
-      const bytes = await vscode.workspace.fs.readFile(uri);
-      const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
-      return Array.isArray(parsed) ? (parsed as Array<Record<string, unknown>>) : [];
-    } catch {
-      // Missing file (VS Code creates it on first BYOK use) or invalid JSON.
-      return [];
-    }
-  }
-
-  /** Write `chatLanguageModels.json` back, preserving VS Code's 4-space indent. */
-  private async writeLanguageModelsGroups(
-    groups: Array<Record<string, unknown>>,
-  ): Promise<void> {
-    const uri = this.languageModelsConfigUri();
-    const content = JSON.stringify(groups, undefined, "    ");
-    await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(content));
-  }
-
-  /**
    * Prompt for an API key and store it in SecretStorage, then refresh models.
    *
-   * WHY THIS EXISTS: VS Code's own "Update API Key" / "Delete" actions for a
-   * provider group silently do nothing when the group's stored `apiKey` is a
-   * `${input:chat.lm.secret.*}` placeholder. VS Code's
-   * `updateLanguageModelsProviderGroupApiKey` resolves the group configuration
-   * through `_resolveConfiguration`, whose `decodeSecretKey` returns the
-   * *secret name* rather than the key value; the handler then compares the
-   * user's input against that name and bails out of the write path. The same
-   * placeholder makes `Delete` a no-op. This method gives users a key-entry
-   * path that does not depend on those handlers.
+   * WHY THIS EXISTS: this extension's own prompt is the only key-entry path it
+   * fully controls. VS Code's "Update API Key" for a provider group works, but
+   * what it resolves to is opaque to us — and 0.6.3 proved that blindly
+   * persisting whatever VS Code hands over (see {@link storeApiKey}) can break
+   * every request at once.
+   *
+   * The value is validated before it is stored: a placeholder or a truncated
+   * paste is reported instead of silently becoming the key used by all
+   * requests.
    */
   async promptAndStoreApiKey(): Promise<void> {
     const existing = await this.context.secrets.get(SECRET_KEY);
+    const existingShape = describeApiKey(existing);
     const apiKey = await vscode.window.showInputBox({
       title: "Z.AI API Key",
-      prompt: existing
-        ? "Enter a new Z.AI API key to replace the stored one."
+      prompt: existingShape.present
+        ? `Enter a new Z.AI API key to replace the stored one (currently ${formatApiKeyShape(existingShape)}).`
         : "Paste your Z.AI API key. It is stored in VS Code SecretStorage and only sent to Z.AI.",
       password: true,
       ignoreFocusOut: true,
-      placeHolder: existing ? "•••••••• (a key is already stored)" : "sk-…",
+      placeHolder: existingShape.present
+        ? "•••••••• (a key is already stored)"
+        : "id.secret (Z.AI keys look like <id>.<secret>)",
+      validateInput: (value) => {
+        if (!value?.trim()) {
+          return undefined;
+        }
+        const shape = describeApiKey(value);
+        if (shape.looksLikePlaceholder) {
+          return "That looks like a VS Code secret placeholder, not an API key.";
+        }
+        if (shape.hasInnerWhitespace) {
+          return "The key contains whitespace — paste it without line breaks.";
+        }
+        if (shape.length < 16) {
+          return `That is only ${shape.length} characters — likely a partial paste.`;
+        }
+        return undefined;
+      },
     });
 
     if (!apiKey || !apiKey.trim()) {
       return;
     }
 
-    await this.context.secrets.store(SECRET_KEY, apiKey.trim());
-    // A fresh key must be served on the next groupless call, so drop the
-    // BYOK-group suppression flag set by a previous configuration group.
+    const shape = describeApiKey(apiKey);
+    const problem = describeApiKeyProblem(shape);
+    if (problem && !shape.matchesZaiShape) {
+      const choice = await vscode.window.showWarningMessage(
+        `Z.AI: this key looks unusual — ${problem}. Stored as ${formatApiKeyShape(shape)}.`,
+        { modal: true },
+        "Save anyway",
+      );
+      if (choice !== "Save anyway") {
+        return;
+      }
+    }
+
+    const stored = await this.storeApiKey(apiKey, "extension", fingerprintApiKey(this.byokApiKey));
+    if (!stored) {
+      void vscode.window.showErrorMessage(
+        `Z.AI: could not store that key — ${describeApiKeyProblem(shape) ?? "it was rejected by the key policy"}.`,
+      );
+      return;
+    }
+
+    // A key entered here is authoritative: drop the BYOK-group suppression flag
+    // so a fresh groupless call is served, and let the adoption policy keep a
+    // stale BYOK group value from overwriting it later.
     this.hasByokGroupConfigured = false;
-    // Make VS Code's own Language Models actions functional for this vendor.
-    await this.ensureLanguageModelsGroup();
     this.changeEmitter.fire();
     vscode.window.showInformationMessage(
-      existing ? "Z.AI API key updated." : "Z.AI API key saved.",
+      `${existingShape.present ? "Z.AI API key updated." : "Z.AI API key saved."} (${formatApiKeyShape(shape)})`,
+    );
+  }
+
+  /**
+   * Show what the extension is actually sending, without revealing the key.
+   *
+   * Added after the 2026-09-14 incident, where a 49-character key was silently
+   * replaced by a 32-character value and the only symptom was a 401 from every
+   * endpoint. Length + shape + fingerprint are enough to spot that in one look.
+   */
+  async showStoredKeyInfo(): Promise<void> {
+    const stored = await this.context.secrets.get(SECRET_KEY);
+    const shape = describeApiKey(stored);
+    const state = await this.loadByokAdoptionState();
+    const byokShape = describeApiKey(this.byokApiKey);
+    const problem = describeApiKeyProblem(shape);
+
+    const lines = [
+      "# Z.AI stored API key",
+      "",
+      `- Stored key: ${formatApiKeyShape(shape, "SecretStorage")}`,
+      `- Matches Z.AI's \`id.secret\` shape: ${shape.matchesZaiShape ? "yes" : "no"}`,
+      `- Assessment: ${shape.present ? (problem ?? "looks usable") : "no key stored"}`,
+      `- Applied source: ${state.appliedSource}`,
+      `- Last BYOK value observed this session: ${this.byokApiKey ? formatApiKeyShape(byokShape) : "(none)"}`,
+      "",
+      "A fingerprint is a one-way hash prefix: it identifies a key without exposing it.",
+    ];
+    const doc = await vscode.workspace.openTextDocument({
+      content: lines.join("\n"),
+      language: "markdown",
+    });
+    await vscode.window.showTextDocument(doc, vscode.ViewColumn.Beside);
+    this.log(`Stored key info: ${formatApiKeyShape(shape)} assessment=${problem ?? "ok"}`);
+  }
+
+  /** Remove the stored key and forget the adoption bookkeeping. */
+  async forgetStoredApiKey(): Promise<void> {
+    const existing = await this.context.secrets.get(SECRET_KEY);
+    if (!existing) {
+      void vscode.window.showInformationMessage("Z.AI: no stored API key to forget.");
+      return;
+    }
+
+    const choice = await vscode.window.showWarningMessage(
+      `Z.AI: delete the stored API key (${formatApiKeyShape(describeApiKey(existing))})?`,
+      { modal: true },
+      "Delete key",
+    );
+    if (choice !== "Delete key") {
+      return;
+    }
+
+    await this.context.secrets.delete(SECRET_KEY);
+    this.clearCachedApiKeys();
+    this.byokApiKey = undefined;
+    await this.persistByokAdoptionState(markKeyForgotten(await this.loadByokAdoptionState()));
+    this.changeEmitter.fire();
+    void vscode.window.showInformationMessage(
+      "Z.AI: stored API key removed. Run 'Z.AI: Set / Update API Key' to add the current key.",
     );
   }
 
@@ -1275,16 +1412,27 @@ class ZaiProvider implements vscode.LanguageModelChatProvider<ZaiModel> {
     const opts = options as { configuration?: { apiKey?: string } };
 
     // 1. Try BYOK configuration first (VS Code may supply the API key directly).
-    let apiKey = typeof opts?.configuration?.apiKey === "string" && opts.configuration.apiKey.trim()
-      ? opts.configuration.apiKey.trim()
-      : undefined;
+    const rawByokKey =
+      typeof opts?.configuration?.apiKey === "string" ? opts.configuration.apiKey.trim() : undefined;
+    const byokShape = describeApiKey(rawByokKey);
+    let apiKey = byokShape.plausible ? rawByokKey : undefined;
 
-    // A call that carries a BYOK key is a configured-group call. Record that
-    // the vendor is configured natively, so the groupless call stays silent
-    // (issue #106 — without this, models appear twice).
+    if (rawByokKey && !byokShape.plausible) {
+      // VS Code handed over something that is not a usable key (typically an
+      // unresolved `${input:chat.lm.secret.*}` placeholder for a group whose
+      // secret this extension cannot read). Never let it reach the key store.
+      this.log(
+        `Ignoring unusable BYOK value from VS Code (${formatApiKeyShape(byokShape)}) — ${describeApiKeyProblem(byokShape) ?? "rejected by key policy"}.`,
+      );
+    }
+
+    // A call that carries a usable BYOK key is a configured-group call. Record
+    // that the vendor is configured natively, so the groupless call stays
+    // silent (issue #106 — without this, models appear twice).
     if (apiKey) {
+      this.byokApiKey = apiKey;
       await this.markByokGroupConfigured();
-    } else if (opts?.configuration !== undefined) {
+    } else if (opts?.configuration !== undefined && !rawByokKey) {
       // A group call with a non-undefined configuration that carries no API
       // key is a per-model configuration group (only `settings`, no key —
       // e.g. a `reasoningEffort` picked in the model picker). VS Code
@@ -1302,14 +1450,45 @@ class ZaiProvider implements vscode.LanguageModelChatProvider<ZaiModel> {
         return [];
       }
       apiKey = await this.context.secrets.get(SECRET_KEY);
+      const storedShape = describeApiKey(apiKey);
+      if (storedShape.plausible) {
+        apiKey = apiKey?.trim();
+      } else {
+        const storedProblem = describeApiKeyProblem(storedShape);
+        this.log(
+          `provideLanguageModelChatInformation: stored key is unusable (${formatApiKeyShape(storedShape)}) — ${storedProblem ?? "rejected by key policy"}. Run 'Z.AI: Set / Update API Key'.`,
+        );
+        apiKey = undefined;
+      }
     }
 
-    // 3. Persist BYOK key to SecretStorage so it survives restarts and
-    //    agent-variant providers can inherit it.
+    // 3. Adopt a BYOK key into SecretStorage only when it is new information
+    //    (first time seen, or changed since last seen). Writing it on every
+    //    model refresh let a stale group key silently replace a key the user
+    //    had just entered — the 0.6.3 regression behind the 2026-09-14 401s.
     if (apiKey) {
+      const shape = describeApiKey(apiKey);
       const existing = await this.context.secrets.get(SECRET_KEY);
-      if (existing !== apiKey) {
-        await this.context.secrets.store(SECRET_KEY, apiKey);
+      if (existing?.trim() === apiKey) {
+        // Already the stored value — nothing to do.
+      } else if (byokShape.plausible) {
+        const state = await this.loadByokAdoptionState();
+        const decision = decideByokAdoption(state, shape.fingerprint);
+        if (decision.adopt) {
+          await this.persistByokAdoptionState(decision.state);
+          await this.context.secrets.store(SECRET_KEY, apiKey);
+          this.log(
+            `Adopted VS Code BYOK key into SecretStorage (${decision.reason}, ${formatApiKeyShape(shape)}).`,
+          );
+        } else {
+          this.log(
+            `Keeping the existing stored key; BYOK value not adopted (${decision.reason}, ${formatApiKeyShape(shape)}).`,
+          );
+        }
+      } else if (!describeApiKey(existing).plausible) {
+        // A key sourced from the extension's own store, with nothing usable
+        // stored yet: seed SecretStorage so the value survives a restart.
+        await this.storeApiKey(apiKey, "extension", fingerprintApiKey(this.byokApiKey));
       }
     }
 
@@ -1378,12 +1557,20 @@ class ZaiProvider implements vscode.LanguageModelChatProvider<ZaiModel> {
     progress: vscode.Progress<vscode.LanguageModelResponsePart>,
     token: vscode.CancellationToken
   ): Promise<void> {
-    // Always prefer SecretStorage over provider configuration to avoid stale cached keys
-    const secretApiKey = await this.context.secrets.get(SECRET_KEY);
-    const apiKey = secretApiKey ?? this.apiKeysByModelId.get(model.id);
+    // Resolve the key through the storage policy: SecretStorage first (the
+    // only store this extension writes), then a BYOK key observed in this
+    // session, then the key captured when the model was advertised. Values are
+    // shape-validated so a poisoned store fails with an explanation instead of
+    // an opaque 401 from Z.AI.
+    const resolved = await this.resolveRequestApiKey(model.id);
+    const apiKey = resolved.apiKey;
 
     if (!apiKey) {
-      throw new Error("Z.AI API key is required. Use the Z.AI gear icon in Language Models to configure it, then reload the window.");
+      const problem = describeApiKeyProblem(resolved.shape);
+      throw new Error(
+        `Z.AI API key is required${problem ? ` — ${problem}` : ""}. ` +
+          `Run 'Z.AI: Set / Update API Key' (or add Z.AI via Language Models, '+ Add Models…'), then retry.`,
+      );
     }
 
     // Vision bridge pre-pass (modlens): convert image DataParts to structured
@@ -1650,6 +1837,7 @@ class ZaiProvider implements vscode.LanguageModelChatProvider<ZaiModel> {
   }
 
   private async fetchModels(apiKey: string): Promise<string[]> {
+    const shape = describeApiKey(apiKey);
     try {
       const response = await fetch(MODELS_URL, {
         headers: {
@@ -1658,9 +1846,14 @@ class ZaiProvider implements vscode.LanguageModelChatProvider<ZaiModel> {
       });
 
       if (!response.ok) {
-        // 401/403: models endpoint may be restricted — silently use bundled list
+        // 401/403: the models endpoint may be restricted even for a valid key,
+        // so keep the bundled fallback — but say *which* key was rejected.
+        // Silently falling back is why a poisoned store looked like "models are
+        // fine, chat is broken" in the 2026-09-14 incident.
         if (response.status === 401 || response.status === 403) {
-          this.log(`Model list endpoint returned ${response.status}, using bundled fallback`);
+          this.log(
+            `Model list endpoint returned ${response.status} for ${formatApiKeyShape(shape, "key")} — using bundled fallback. ${describeApiKeyProblem(shape) ?? "The key may have been rotated or revoked in the Z.AI console."}`,
+          );
           return [...BUNDLED_MODELS];
         }
         throw new Error(`Model list request failed (${response.status}): ${response.statusText}`);
@@ -2118,6 +2311,17 @@ async function doStreamFetch(
       if (inactivityTimer) { clearTimeout(inactivityTimer); }
       const detail = await response.text();
       const code = parseApiErrorCode(detail);
+      // 401/403: Z.AI's coding endpoint answers every unrecognised token with
+      // a generic `{"code":"401","message":"token expired or incorrect"}`.
+      // That message does NOT mean the key expired — Z.AI API keys do not
+      // expire (only the optional JWT mode has an `exp`). It means the value
+      // sent is not a valid key, so report exactly what was sent.
+      if (response.status === 401 || response.status === 403) {
+        notifyAuthFailureOnce(describeApiKey(apiKey));
+        throw new Error(
+          `Z.AI API request failed (${response.status}): ${detail || response.statusText}\n\n${describeKeyRejection(describeApiKey(apiKey))}`,
+        );
+      }
       // 429 with subscription errors — give a helpful hint
       if (response.status === 429 && code === "1311") {
         throw new Error(
@@ -2949,6 +3153,54 @@ function parseApiErrorCode(detail: string): string | undefined {
     // Not JSON, ignore
   }
   return undefined;
+}
+
+/**
+ * Actionable explanation for a rejected API key, shown to the user.
+ *
+ * Z.AI's coding endpoint answers any unrecognised token with
+ * `{"error":{"code":"401","message":"token expired or incorrect"}}` — verified
+ * by probing four malformed tokens, all of which produced that exact body
+ * (2026-09-14). Z.AI API keys have no expiry (only the optional JWT mode
+ * carries an `exp`), so the message means "this is not a valid key". Saying so
+ * explicitly, and reporting the *shape* of what was sent, turns a dead end into
+ * a one-step fix.
+ */
+function describeKeyRejection(shape: ApiKeyShape): string {
+  const problem = describeApiKeyProblem(shape);
+  return (
+    `Z.AI rejected the API key. "token expired or incorrect" is Z.AI's generic ` +
+    `message for an unrecognised token — Z.AI API keys do not expire. ` +
+    `This extension sent ${formatApiKeyShape(shape, "key")}` +
+    (problem ? `, and ${problem}` : "") +
+    `. Run 'Z.AI: Set / Update API Key' to store the current key from z.ai, then retry.`
+  );
+}
+
+/** Once per session: offer the fix for a rejected key instead of only text. */
+let authFailureNotified = false;
+
+function notifyAuthFailureOnce(shape: ApiKeyShape): void {
+  if (authFailureNotified) {
+    return;
+  }
+  authFailureNotified = true;
+  const problem = describeApiKeyProblem(shape);
+  void vscode.window
+    .showErrorMessage(
+      `Z.AI rejected the stored API key (${formatApiKeyShape(shape)})` +
+        (problem ? ` — ${problem}` : "") +
+        `. Z.AI keys do not expire, so the stored value is no longer a valid key.`,
+      "Set / Update API Key",
+      "Show stored key info",
+    )
+    .then((choice) => {
+      if (choice === "Set / Update API Key") {
+        void vscode.commands.executeCommand("zai.setApiKey");
+      } else if (choice === "Show stored key info") {
+        void vscode.commands.executeCommand("zai.manage");
+      }
+    });
 }
 
 function formatModelName(modelId: string): string {

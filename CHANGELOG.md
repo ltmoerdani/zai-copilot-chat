@@ -14,6 +14,30 @@ All notable changes to the **Z.AI Copilot Chat** extension are documented here.
 
 - **Dropped the deprecated `managementCommand` from the `zai` provider contribution** — VS Code deprecation warning removed. With the `configuration` schema declared, VS Code provides the built-in manage UI; the `Z.AI: Manage Provider` command itself remains available from the Command Palette.
 
+## 0.6.4 — 2026-09-14
+
+### Fixed
+
+- **CRITICAL: `401 {"code":"401","message":"token expired or incorrect"}` on every request after updating the API key** — 0.6.3 made the Language Models group actions work, and started persisting `options.configuration.apiKey` (the key VS Code resolves for the `zai` group) into this extension's `SecretStorage` **on every model refresh**, while `provideLanguageModelChatResponse` still *prefers* `SecretStorage` over every other source. That turned one store into a write-target for a value the extension does not control, with no validation. Field evidence: `SecretStorage "zai.apiKey": present (len=49)` for months, then `len=32` in the same session, followed by `Model list endpoint returned 401, using bundled fallback` and `ERROR: Z.AI API request failed (401)` on chat, models **and** quota. **Fix:** keys are now validated before they are stored or sent (`src/apiKeyPolicy.ts`) and a BYOK key is adopted **only when it changes** — a stale group key re-read on each refresh can no longer overwrite the key the user just entered. A rejected key now produces an actionable message naming the length, shape and fingerprint of the value that was sent.
+
+- **`token expired or incorrect` is a misleading dead end** — Z.AI's coding endpoint returns that same generic body for *any* unrecognised token (verified by probing four malformed tokens); Z.AI API keys do not expire, only the optional JWT auth mode carries an `exp` (`id, secret = apikey.split(".")` per docs.z.ai). The extension now says so in the error, instead of leaving the impression that a non-expiring key expired.
+
+- **Writing VS Code's `chatLanguageModels.json` is removed** — 0.6.3 wrote a `zai` group there and mirrored the key into a `${input:chat.lm.secret.*}` placeholder. That can never resolve: VS Code reads those placeholders from its **application-scoped** secret storage (`secret://chat.lm.secret.<hex>`), while `context.secrets` writes the **extension-scoped** namespace (`secret://{"extensionId":"ltmoerdani.zai-copilot-chat","key":"chat.lm.secret.zai-1a09c0f5e9b"}`). VS Code therefore resolved the group's key to `undefined` — which is how an unresolved placeholder ended up being handed back to this extension. The group is now created only through VS Code itself (`+ Add Models…`), which is the only path that produces a resolvable secret.
+
+- **Silent model-list fallback no longer hides a broken key** — `Model list endpoint returned 401` used to be a bare warning before falling back to the bundled model list (which is why the picker looked healthy while chat failed). The log line now includes the rejected key's length/shape/fingerprint and the likely cause.
+
+### Added
+
+- **`Z.AI: Show stored key info`** (also in `Manage Provider`) — reports the stored key's length, whether it matches Z.AI's documented `id.secret` shape, an assessment, and a one-way SHA-256 fingerprint prefix. Enough to spot a truncated or replaced key at a glance, without exposing the secret.
+
+- **`Z.AI: Forget stored API key`** — deletes the stored key and resets the BYOK adoption bookkeeping, so a value that cannot be recovered is not left behind silently.
+
+- **Key-shape validation on entry** — the key prompt now rejects placeholders, embedded whitespace and obvious partial pastes, and asks for confirmation when a key does not match Z.AI's `id.secret` shape.
+
+- **Activation diagnostics report the key's shape** — `SecretStorage "zai.apiKey": len=… dot=… fp=…` plus a `⚠ stored key looks wrong` line with the concrete problem, replacing the bare `len=` that made the `len=49 → len=32` change invisible.
+
+- **`doc/api-key-401-token-expired.md`** — full forensic write-up (evidence chain, Z.AI error semantics, what was ruled out).
+
 ## 0.6.3 — 2026-09-14
 
 ### Fixed
