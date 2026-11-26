@@ -140,7 +140,20 @@
         "zai.showThinking": {
           "type": "boolean",
           "default": true,
-          "description": "Stream model reasoning (thinking) into the chat response wrapped in <think>…</think> so it is visible while the model works. Disable to show only the final answer."
+          "description": "Stream model reasoning (thinking) into the chat response so it is visible while the model works. Disable to show only the final answer."
+        },
+        "zai.thinkingGranularity": {
+          "type": "string",
+          "enum": [
+            "coalesced",
+            "per-delta"
+          ],
+          "enumDescriptions": [
+            "Buffer reasoning into a few substantial blocks (default) — one growing reasoning block, low render overhead.",
+            "Forward every reasoning delta immediately — maximum step-by-step granularity. Still a single growing block (stable part id), but many more UI updates."
+          ],
+          "default": "coalesced",
+          "markdownDescription": "How streamed reasoning is grouped before it reaches Copilot Chat.\n\n- `coalesced` (default): buffer until ~320 chars or 250 ms, then send one thinking part. A long answer produces a handful of blocks instead of hundreds.\n- `per-delta`: send every `reasoning_content` delta as its own thinking part for the most granular live view. Parts share a stable id, so they grow one block rather than reproducing the old `Thought for 1s` striping.\n\nOnly takes effect when `#zai.showThinking#` is enabled. Changing it applies to the next request — no reload needed."
         },
         "zai.verboseLogs": {
           "type": "boolean",
