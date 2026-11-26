@@ -2,7 +2,7 @@
 
 All notable changes to the **Z.AI Copilot Chat** extension are documented here.
 
-## Unreleased
+## 0.8.0 — 2026-11-26
 
 ### Added
 

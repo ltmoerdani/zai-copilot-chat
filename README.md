@@ -8,6 +8,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 [![VS Code](https://img.shields.io/badge/VS%20Code-1.120%2B-blue)](https://code.visualstudio.com/)
+[![Version](https://img.shields.io/badge/Version-0.8.0-blue)](./CHANGELOG.md)
 [![Z.AI](https://img.shields.io/badge/Z.AI-GLM--5.4-4f46e5)](https://z.ai)
 [![Models](https://img.shields.io/badge/Models-16%2B-22c55e)](#-models)
 [![Free Tier](https://img.shields.io/badge/Free%20Tier-Included-success)](#-models)
@@ -15,6 +16,8 @@
 **[Why bother](#-why-bother)** · **[Quick Start](#-quick-start)** · **[Models](#-models)** · **[Copilot vs This](#-github-copilot-vs-this-extension)** · **[Deep Research](#-deep-research)** · **[FAQ](#-faq)** · **[Community](#-community)**
 
 </div>
+
+> **New in 0.8.0:** GLM-5.4 support (1M context, native multimodal), version-based reasoning dialects, and coalesced thinking parts for VS Code 1.145. See [CHANGELOG](./CHANGELOG.md).
 
 ---
 
@@ -314,7 +317,7 @@ The quota is fetched from `https://api.z.ai/api/monitor/usage/quota/limit` and a
 | `zai.reasoningEffort` | `string` | `off` | **Global** thinking depth for GLM models, translated per generation: **`off`** disables thinking (glm-5.3 maps to `low` — it cannot disable thinking), **`low`** lightweight, **`medium`** balanced (5.3 runs `high`), **`high`** enhanced — good default for coding, **`max`** deepest (slowest, most tokens). Reasoning is billed as output, so lowering this is the biggest quota saver. A per-model **Thinking Effort** pick in the model picker overrides this global setting per request. See [`doc/model-picker-thinking-effort.md`](./doc/model-picker-thinking-effort.md). |
 | `zai.verboseLogs` | `boolean` | `false` | Emit verbose diagnostics to **Output → Z.AI** (model advertisement calls, token budget, timeout configuration, per-request lifecycle). Keep off for a clean log: only errors, retries, quota and one `[usage]` line per request are shown. |
 | `zai.maxRetries` | `number` | `2` | Automatic retries on transient errors (fetch failed, timeout, 5xx) with exponential backoff (1s → max 10s + jitter). **429 rate limits** get a dedicated cadence: 3s → 6s → 12s → 15s (cap) + jitter and 2 extra attempts (up to 5 total). **1305 overload** gets an even longer cadence: 4s → 20s (cap) + 3 extra attempts (up to 6 total, ~90s), since Z.AI overloads can persist >1 minute. |
-| `zai.defaultModel` | `string` | `""` | Model id to mark as the default selection in the Copilot Chat model picker (for example `glm-5.3`). Leave empty to mark no model as default; users can still pick any model manually. |
+| `zai.defaultModel` | `string` | `""` | Model id to mark as the default selection in the Copilot Chat model picker (for example `glm-5.4`). Leave empty to mark no model as default; users can still pick any model manually. |
 | `zai.showUsageStatusBar` | `boolean` | `true` | Show the latest Z.AI usage summary (prompt→output tokens) in the VS Code status bar after each response. |
 | `zai.showQuotaStatusBar` | `boolean` | `true` | Show the Z.AI Coding Plan quota (5-hour / weekly) in the VS Code status bar. Hover for a graphical SVG donut chart; click to toggle between windows. |
 | `zai.quotaRefreshInterval` | `number` | `5` | How often (in minutes) to refresh the Z.AI Coding Plan quota. `0` disables automatic refresh. |
@@ -371,7 +374,7 @@ The Z.AI extension only sends the **official** `LanguageModelChatInformation` fi
 If the model picker doesn't show your Z.AI models or they can't be pinned:
 
 1. **Make sure your API key is set on this device.** The key is per-device and is **not** synced by VS Code Settings Sync. Run **`Z.AI: Set / Update API Key`** from the Command Palette on every new machine, then run `Developer: Reload Window`. The activation diagnostics block in the `Z.AI` output channel will report how many models VS Code sees.
-2. **Pin a model as default.** Set `zai.defaultModel` in your user settings (e.g. `glm-5.3`). The extension marks that model as `isDefault: true` so VS Code highlights it in the picker and seeds new chat sessions with it.
+2. **Pin a model as default.** Set `zai.defaultModel` in your user settings (e.g. `glm-5.4`). The extension marks that model as `isDefault: true` so VS Code highlights it in the picker and seeds new chat sessions with it.
 3. **Reload the window** after changing `zai.defaultModel` (the model list is cached per-window).
 4. **If the Extension Host log shows `Chat model provider uses UNKNOWN vendor zai`**, the declarative `languageModelChatProviders` contribution has been removed from `package.json` and must be restored. This is checked on every release.
 

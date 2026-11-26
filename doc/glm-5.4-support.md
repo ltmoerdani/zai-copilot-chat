@@ -2,7 +2,7 @@
 
 > **Status:** ✅ Implemented + live-confirmed by user (26 Nov 2026)<br>
 > **Date:** 26 November 2026<br>
-> **Extension version:** 0.7.0 (unreleased addition)<br>
+> **Extension version:** 0.8.0 (released 2026-11-26)<br>
 > **Sources:** official Z.AI docs + blog, retrieved 2026-11-26
 
 ---
@@ -61,7 +61,7 @@ The old `startsWith("glm-5.3")` check was replaced by a version-based classifier
 | `src/test/reasoning.test.ts` | 5 new tests (off / low-high-max / medium / enum / describeReasoning) |
 | `package.json` | 16+ model count, 5.4 keywords + copy |
 | `README.md` | model tables, badges, feature copy; settings, troubleshooting, vision and test-count copy reconciled |
-| `CHANGELOG.md` | Unreleased entry |
+| `CHANGELOG.md` | 0.8.0 entry |
 | `doc/glm-5.3-support.md` | marked as the 0.5.0 historical record, linked to this successor |
 | `doc/reasoning-effort-picker.md`, `doc/model-picker-thinking-effort.md` | dialect tables updated with the 5.4 column |
 | `doc/vision-bridge-toggle.md`, `doc/zai-thinking-leak-fix.md`, `doc/error-1261-429-fix.md` | native-vision / `clear_thinking` / endpoint claims scoped to their dates |
