@@ -2,7 +2,7 @@
 
 > **Status:** ✅ RESOLVED (verified by unit tests; live check pending reload)  
 > **Date:** November 5, 2026  
-> **Extension version:** 0.7.0 (unreleased fix)  
+> **Extension version:** 0.8.0 (shipped 2026-11-26)<br>
 > **Severity:** Medium — no data loss, but reasoning output becomes unreadable  
 > **Trigger:** VS Code **1.145.0** (installed 4 Nov 2026 06:30)  
 > **Root Cause:** VS Code 1.145 renders **one collapsible block per `LanguageModelThinkingPart`** instead of merging consecutive parts; the extension forwarded every `reasoning_content` SSE delta as its own thinking part.
@@ -134,7 +134,7 @@ single-argument constructor on hosts that reject the extra parameter.
 
 ## 6. Verification
 
-- `npm test` → **tsc clean, 194/194 tests** (177 pre-existing + 17 new).
+- `npm test` → **tsc clean, 194/194 tests at the time** (177 pre-existing + 17 new; 199 today after the GLM-5.4 tests).
 - No change for hosts without `LanguageModelThinkingPart`: reasoning is still dropped rather than
   emitted as raw `<think>` text.
 - `zai.debugReasoning` still logs the **complete** reasoning (`reasoningContent` accumulation is

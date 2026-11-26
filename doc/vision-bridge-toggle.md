@@ -24,7 +24,7 @@
 
 A new command — **`Z.AI: Toggle Vision Bridge`** — flips the `zai.visionBridge.enabled` setting (Global target) in one step:
 
-- **Toggle OFF**: attached/pasted images are no longer read by modlens. The "👁 Reading N attached image(s) via the modlens vision bridge — the first read can take 5–45s…" pre-pass disappears entirely; no more 5–45 s latency on image turns. **Native vision models (`glm-5.3-flash`, `glm-5v-turbo`, `glm-4.6v*`) are unaffected** — since 0.6.2 their images are forwarded inline to the multimodal endpoint and never go through the bridge. For text-only models, images are then stripped silently by `convertMessage()` (the pre-0.6.0 behavior).
+- **Toggle OFF**: attached/pasted images are no longer read by modlens. The "👁 Reading N attached image(s) via the modlens vision bridge — the first read can take 5–45s…" pre-pass disappears entirely; no more 5–45 s latency on image turns. **Native vision models (`glm-5.4`, `glm-5.3-flash`, `glm-5v-turbo`, `glm-4.6v*`) are unaffected** — since 0.6.2 their images are forwarded inline to the multimodal endpoint and never go through the bridge. For text-only models, images are then stripped silently by `convertMessage()` (the pre-0.6.0 behavior).
 - **Toggle ON**: image input is advertised to all GLM models again. Because the model picker's `imageInput` capability is queried once, the command offers a one-click **Reload Window** so the picker refreshes immediately.
 
 The provider's model list is refreshed on both directions (`notifyModelsChanged()`), matching the existing `onDidChangeConfiguration` hook for `zai.visionBridge.enabled`.
@@ -89,7 +89,7 @@ Design rules:
 
 ## 6. Related session context
 
-**Native vision pass-through (0.6.2).** While verifying this toggle live, the user found that `glm-5.3-flash` answered "I don't see any image" on an attached image. The dev-host log showed a successful request with no bridge pre-pass and no error — the image had been stripped by `convertMessage()`'s blanket `image_url` removal (a glm-4.6v-era leftover) despite the model's advertised `imageInput` capability. Fixed in the same release: native vision models now forward `image_url` parts inline (bridge skipped), with a one-shot strip-and-retry safety net if the endpoint rejects them. See the CHANGELOG 0.6.2 entry.
+**Native vision pass-through (0.6.2).** While verifying this toggle live, the user found that `glm-5.3-flash` answered "I don't see any image" on an attached image. The dev-host log showed a successful request with no bridge pre-pass and no error — the image had been stripped by `convertMessage()`'s blanket `image_url` removal (a glm-4.6v-era leftover) despite the model's advertised `imageInput` capability. Fixed in the same release: native vision models (now including `glm-5.4`) forward `image_url` parts inline (bridge skipped), with a one-shot strip-and-retry safety net if the endpoint rejects them. See the CHANGELOG 0.6.2 entry.
 
 This feature closes the loop on a session where the initial request ("can we turn models off via UI/command?") was first misread as *model-picker visibility management*. That implementation (a `Z.AI: Manage Models` multi-select picker backed by a `zai.disabledModels` setting) was **fully reverted** before shipping — the diff was audited against HEAD and an unrelated regression it had introduced in `fetchModels()` (loss of the `!response.ok` 401/403 → bundled-fallback branch) was caught and restored in the same pass. Nothing from that attempt remains in the tree.
 

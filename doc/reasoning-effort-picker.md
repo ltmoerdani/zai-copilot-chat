@@ -5,6 +5,8 @@
 > **Extension version:** 0.6.0 (ships together with the vision bridge as one release)  
 > **Severity / Impact:** High — single biggest quota lever for Coding Plan users  
 > **Context:** Follows the cost analysis on 2026-08-19 (z.ai implicit context caching exists, but reasoning tokens are billed as output — the always-thinking GLM-5.3 at the previous default `high` was the main quota burner). Pattern adapted from `opencode-copilot-chat`'s `GlmThinking` strategy (`src/thinking/glm.ts`), translated to z.ai-native dialects.
+>
+> **Updated 2026-11-26:** GLM-5.4 added as a `standard-effort` dialect; `clear_thinking: false` for 5.4+; test counts refreshed. The 0.6.0 decisions below are preserved as the original record.
 
 ---
 
@@ -52,12 +54,13 @@ Confirmed from official docs (retrieved 2026-08-19):
 
 | Generation | `thinking.type` | `reasoning_effort` | Notes |
 |---|---|---|---|
-| **glm-5.3+** | `enabled` **only** (forced) | `low` \| `high` \| `max` | `disabled` is **rejected — request fails**. Migration guidance: replace `disabled` with `enabled` + `reasoning_effort: "low"`. |
+| **glm-5.4+** | `enabled` \| `disabled` | `low` \| `high` \| `max` (`medium` → `high`) | `clear_thinking: false` by default; `off` disables thinking without a `reasoning_effort` field. |
+| **glm-5.3** | `enabled` **only** (forced) | `low` \| `high` \| `max` | `disabled` is **rejected — request fails**. Migration guidance: replace `disabled` with `enabled` + `reasoning_effort: "low"`. |
 | **glm-5.2** | `enabled` \| `disabled` | extended set: `max`, `xhigh`, `high`, `medium`, `low`, `minimal`, `none` | `none`/`minimal` → model skips thinking; `low`/`medium` → mapped to `high` by the server; `xhigh` → `max`. |
 | **glm ≤ 5.1** (5.1, 5, 5-turbo, 4.7, 4.6, 4.5…) | `enabled` \| `disabled` | **unsupported** | Toggle only. |
 | non-GLM | — | — | Endpoint is GLM-only; no reasoning fields sent. |
 
-Additional behaviour kept from 0.4.0 (thinking-leak fix): `clear_thinking: true` is always sent so reasoning is not preserved in replayed context (Coding Plan default).
+Additional behaviour kept from 0.4.0 (thinking-leak fix): `clear_thinking: true` is sent for models up to 5.3 so reasoning is not preserved in replayed context. Starting with GLM-5.4, Z.AI's default is `clear_thinking: false` and the extension follows it; preserved thinking is best-effort because VS Code does not expose reasoning parts in chat history (see [`doc/glm-5.4-support.md`](./glm-5.4-support.md)).
 
 ---
 
@@ -65,19 +68,19 @@ Additional behaviour kept from 0.4.0 (thinking-leak fix): `clear_thinking: true`
 
 ### Mapping table (implemented in `resolveReasoningParams`)
 
-| Level | glm-5.3+ (forced thinking) | glm-5.2 | glm ≤ 5.1 (toggle only) |
-|---|---|---|---|
-| `off` | `enabled` + `low` + **notice** | `disabled` + `none` | `disabled` + `none` |
-| `low` | `enabled` + `low` | `enabled` + `low` | `enabled` (no effort field) |
-| `medium` | `enabled` + `high` + **notice** (5.3 has no medium) | `enabled` + `medium` (server maps → high) | `enabled` (no effort field) |
-| `high` | `enabled` + `high` | `enabled` + `high` | `enabled` (no effort field) |
-| `max` | `enabled` + `max` | `enabled` + `max` | `enabled` (no effort field) |
+| Level | glm-5.4 (standard effort) | glm-5.3 (forced thinking) | glm-5.2 | glm ≤ 5.1 (toggle only) |
+|---|---|---|---|---|
+| `off` | `disabled`, no effort field + notice | `enabled` + `low` + **notice** | `disabled` + `none` | `disabled` + `none` |
+| `low` | `enabled` + `low` | `enabled` + `low` | `enabled` + `low` | `enabled` (no effort field) |
+| `medium` | `enabled` + `high` + **notice** | `enabled` + `high` + **notice** (5.3 has no medium) | `enabled` + `medium` (server maps → high) | `enabled` (no effort field) |
+| `high` | `enabled` + `high` | `enabled` + `high` | `enabled` + `high` | `enabled` (no effort field) |
+| `max` | `enabled` + `max` | `enabled` + `max` | `enabled` + `max` | `enabled` (no effort field) |
 
 Design rules:
 
 - **Never send an invalid value.** The resolver is the single source of truth for the dialect table; `extension.ts` just spreads the result into the request body.
 - **Never translate silently.** When a level had to be adjusted (`off`/`medium` on glm-5.3, any effort on glm ≤ 5.1), a `notice` is returned and logged to the Z.AI output channel (`[Reasoning: …]`).
-- **Backwards-compatible request shape.** `off` on glm-5.2 and below produces the exact payload the extension has always sent (`thinking: disabled` + `reasoning_effort: "none"` + `clear_thinking: true`).
+- **Backwards-compatible request shape.** `off` on glm-5.2 and below produces the exact payload the extension has always sent (`thinking: disabled` + `reasoning_effort: "none"` + `clear_thinking: true`). GLM-5.4 uses `disabled` **without** `reasoning_effort` — the `none` value is only verified for 5.2.
 
 ### Cost guidance (picker descriptions)
 
@@ -94,7 +97,7 @@ Design rules:
 | File | Change |
 |---|---|
 | `src/reasoning.ts` **(new)** | Pure module: `ReasoningEffort` type, `REASONING_EFFORTS`, `isReasoningEffort` type guard, `resolveReasoningParams(modelId, effort)` → `{ thinking?, reasoningEffort?, notice? }`. No `vscode` import; doc-evidence-annotated header. |
-| `src/test/reasoning.test.ts` **(new)** | 11 tests: full generation matrix (glm-5.3 + variants, glm-5.2 extended values, glm ≤ 5.1 toggle-only, non-GLM passthrough), notices asserted. |
+| `src/test/reasoning.test.ts` **(new)** | 25 tests: full generation matrix (glm-5.4 standard effort, glm-5.3 + variants, glm-5.2 extended values, glm ≤ 5.1 toggle-only, non-GLM passthrough), notices asserted. |
 | `src/extension.ts` | Request building delegates to `resolveReasoningParams`; notices logged; `ApiSettings.reasoningEffort` widened to the new type; `getSettings()` validates via `isReasoningEffort` (default `off`); new `zai.setReasoningEffort` command (QuickPick, persists globally). |
 | `package.json` | Setting enum → 5 levels with `enumDescriptions` + markdown mapping table; default `off`; new command contribution. Version stays 0.6.0 — one bump shared with the vision bridge. |
 | `CHANGELOG.md` | Merged into the single 0.6.0 entry (Added / Changed / Technical). |
@@ -105,8 +108,8 @@ Design rules:
 ## 6. Verification
 
 - `tsc -p ./` — clean (no errors in `reasoning.ts`, `extension.ts`, test file).
-- `src/test/reasoning.test.ts` — 11/11 pass, covering every cell of the mapping table plus edge cases (glm-5.3 variant ids like `glm-5.3-air`, non-GLM models).
-- Full suite — **151/151 pass** (see §7 for why the number moved from 118).
+- `src/test/reasoning.test.ts` — 25/25 pass, covering every cell of the mapping table plus edge cases (glm-5.3 variant ids like `glm-5.3-air`, non-GLM models).
+- Full suite — **199/199 pass** (194 before the 5 GLM-5.4 tests; see §7 for why the count originally moved from 118).
 - Manual check list for the next live session: pick each level via `Z.AI: Set Reasoning Effort`, send a chat message, confirm `[Reasoning: …]` notice in Output → Z.AI for glm-5.3 `off`/`medium`, and confirm quota burn drop at `off`/`low`.
 
 ---
@@ -125,7 +128,7 @@ Under `sh` (no globstar), `**` behaves like `*`, so **top-level test files never
 node --test out/test/*.test.js out/test/*/*.test.js
 ```
 
-Full suite is now genuinely 151 tests. Lesson: always confirm a new test file **appears in the runner output**, not just that the count didn't drop.
+Full suite was genuinely 151 tests at the time (199 today). Lesson: always confirm a new test file **appears in the runner output**, not just that the count didn't drop.
 
 ---
 
@@ -134,6 +137,7 @@ Full suite is now genuinely 151 tests. Lesson: always confirm a new test file **
 - [Core Parameters — `reasoning_effort` & `thinking`](https://docs.z.ai/guides/overview/concept-param.md) — value sets per generation; GLM-5.2 extended values and server-side mapping; GLM-5.3 only `max/high/low`.
 - [GLM-5.3 model page](https://docs.z.ai/guides/llm/glm-5.3.md) — forced thinking; migration notice (`disabled` → `enabled` + `low`, otherwise request fails).
 - [Thinking Mode](https://docs.z.ai/guides/capabilities/thinking-mode.md) — default-on thinking for GLM-5.x/4.7; `disabled` switch; `clear_thinking` / Preserved Thinking on the Coding Plan endpoint.
+- [GLM-5.4 model page](https://docs.z.ai/guides/llm/glm-5.4.md) — 1M/128K, multimodal input, preserved thinking default from 5.4 onward (added 2026-11-26).
 - [Context Caching](https://docs.z.ai/guides/capabilities/cache.md) — implicit caching, `cached_tokens` reporting (cost-analysis background).
 - [Pricing](https://docs.z.ai/guides/overview/pricing) — cached-input discount, output-token pricing (cost-analysis background).
 - `opencode-copilot-chat` — `src/thinking/glm.ts` (`GlmThinking`), `src/thinking/types.ts` (per-family `ThinkingSettings`) — the per-generation picker pattern this feature adapts.

@@ -157,7 +157,7 @@ Retry 4/4 in 15483ms (rate limit) ...
 
 ## Related
 
-- Endpoint & plan constraints: `https://docs.z.ai/devpack/overview` (coding endpoint officially serves glm-5.3 / glm-5.3-flash; glm-4.7 auto-routes to 5.3-flash)
+- Endpoint & plan constraints: `https://docs.z.ai/devpack/overview` (as of 2026-09-13 the coding endpoint officially served glm-5.3 / glm-5.3-flash; glm-4.7 auto-routes to 5.3-flash. GLM-5.4 was added on 2026-11-26 — see [`doc/glm-5.4-support.md`](./glm-5.4-support.md).)
 - Original context-window overflow precedent: CHANGELOG 0.6.x — *"advertisedMaxInputTokens was inflated (328K) … causing repeated request failures"*
 - Settings touched: `zai.maxInputTokens` (override), `zai.maxRetries` (base budget; rate limits +2, overload +3)
 - Vision model economics: `glm-4.6v-flash` has `cachedTokens=0` on every request (no context caching) — each turn and retry is full-price; prefer `glm-5.3-flash` (native multimodal + context caching + 3× quota) for vision-heavy workloads.

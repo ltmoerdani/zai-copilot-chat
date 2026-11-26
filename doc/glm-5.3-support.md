@@ -1,10 +1,12 @@
 # GLM-5.3 Support
 
-**Status:** implemented in 0.5.0 · **Date:** 2026-08-15 · **Type:** research + implementation note
+**Status:** implemented in 0.5.0 · **Superseded as flagship by [GLM-5.4](./glm-5.4-support.md) on 2026-11-23** · **Date:** 2026-08-15 · **Type:** historical research + implementation note
+
+> **Historical record.** This document describes the 0.5.0 integration and is kept for its evidence and decisions. GLM-5.4 is the current flagship; the `startsWith("glm-5.3")` classifier described in §3 was replaced by the version-based `glmReasoningDialect` in `src/reasoning.ts` (see [`doc/glm-5.4-support.md`](./glm-5.4-support.md)).
 
 ## 1. What shipped
 
-Z.AI released **GLM-5.3** (`glm-5.3`), the new flagship model.
+Z.AI released **GLM-5.3** (`glm-5.3`), the flagship model at the time (superseded by GLM-5.4 on 2026-11-23).
 
 | Spec | Value | Source |
 |---|---|---|
@@ -14,7 +16,7 @@ Z.AI released **GLM-5.3** (`glm-5.3`), the new flagship model.
 | Modalities | Text only | GLM-5.3 page ("仅支持处理文本模态信息") |
 | Coding | +50% vs GLM-5.2 on Z.ai Code Bench; Terminal-Bench 3.0 4.6 → 28.3; DeepSWE v1.1 46.2 → 66.9 | GLM-5.3 page |
 | Security | CyberGym 84.5% (SOTA), ExploitBench 54.4% (2×+ GLM-5.2) | GLM-5.3 page |
-| Availability | GLM Coding Plan — **live now**; general Model API "coming soon" | docs.z.ai devpack overview |
+| Availability | GLM Coding Plan — **live now**; general Model API "coming soon" (as of 2026-08-15) | docs.z.ai devpack overview |
 
 Key routing fact: *requests for GLM-5.2/GLM-5.1 are automatically routed to GLM-5.3* on the Coding Plan endpoint. Existing user selections therefore keep working and silently upgrade.
 
@@ -53,7 +55,7 @@ Sending that shape to `glm-5.3` fails outright. So adding the model id alone wou
 2. **`src/research/researchParticipant.ts`**
    - `DEFAULT_SYNTHESIS_MODEL` → `glm-5.3`.
    - `ZaiChatLLM.complete()` adds the always-on-thinking request shape with pinned `reasoning_effort: "low"` — research makes many small LLM calls (query planning + chunk summaries), so depth is wasted latency there.
-3. **`package.json`** — version 0.5.1, `zai.reasoningEffort` contribution, `synthesisModel`/`defaultModel`/`requestTimeout` copy updates, keyword `glm-5.3` + `glm-5.3-flash`, displayName "15+ GLM Models".
+3. **`package.json`** — version 0.5.1, `zai.reasoningEffort` contribution, `synthesisModel`/`defaultModel`/`requestTimeout` copy updates, keyword `glm-5.3` + `glm-5.3-flash`, displayName "15+ GLM Models" (at the time; now 16+).
 4. **`README.md`** — model table row, badges, settings table, troubleshooting, bundled-limits table.
 5. **GLM-5.3-Flash** (`glm-5.3-flash`) — added in v0.5.1 as a bundled vision model: 1M context, 128K max output, always-thinking, native multimodal input. See [CHANGELOG](../CHANGELOG.md).
 
@@ -69,4 +71,4 @@ Sending that shape to `glm-5.3` fails outright. So adding the model id alone wou
 
 - `npm run compile` — clean.
 - `npm test` — all unit tests pass (research pure modules + quota/apiKeyState).
-- Live smoke test against the Coding Plan endpoint pending user run (model picker → `glm-5.3` → send a prompt; check **Output → Z.AI** for `[usage]` line and no `thinking.type` errors).
+- Live smoke test against the Coding Plan endpoint was pending at the time of writing (model picker → `glm-5.3` → send a prompt; check **Output → Z.AI** for `[usage]` line and no `thinking.type` errors). This note is retained as the 0.5.0 record; current model support is documented in [`doc/glm-5.4-support.md`](./glm-5.4-support.md).

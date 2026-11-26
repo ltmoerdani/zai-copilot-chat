@@ -167,6 +167,7 @@ const DEFAULT_MODEL_LIMITS: BaseModelLimits = {
 // https://docs.bigmodel.cn/cn/guide/start/model-overview
 const MODEL_LIMITS: Record<string, BaseModelLimits> = {
   // Text models — 1M context
+  "glm-5.4":        { contextWindow: 1000000, maxOutputTokens: 128000 },
   "glm-5.3":        { contextWindow: 1000000, maxOutputTokens: 128000 },
   "glm-5.2":        { contextWindow: 1000000, maxOutputTokens: 128000 },
   // Vision models — 1M context
@@ -190,19 +191,7 @@ const MODEL_LIMITS: Record<string, BaseModelLimits> = {
   "glm-4.6v-flash": { contextWindow: 128000, maxOutputTokens: 32000 },
 };
 
-const VISION_MODELS = new Set(["glm-5.3-flash", "glm-5v-turbo", "glm-4.6v", "glm-4.6v-flash"]);
-
-/**
- * Models whose thinking cannot be disabled.
- *
- * GLM-5.3 removed `thinking.type: "disabled"` — thinking is always enabled and
- * controlled via `reasoning_effort` (`low` | `high` | `max`, server default `max`).
- * Sending `disabled`/`none` to these models makes the request FAIL.
- * https://docs.bigmodel.cn/cn/guide/models/text/glm-5.3
- */
-function isAlwaysThinkingModel(modelId: string): boolean {
-  return modelId.startsWith("glm-5.3");
-}
+const VISION_MODELS = new Set(["glm-5.4", "glm-5.3-flash", "glm-5v-turbo", "glm-4.6v", "glm-4.6v-flash"]);
 
 /**
  * Models that accept image input natively on the coding endpoint — image_url
@@ -218,6 +207,7 @@ function isNativeVisionModel(modelId: string): boolean {
 
 const BUNDLED_MODELS = [
   // Text models — 1M context
+  "glm-5.4",
   "glm-5.3",
   "glm-5.2",
   // Text models — 200K
@@ -1817,7 +1807,7 @@ class ZaiProvider implements vscode.LanguageModelChatProvider<ZaiModel> {
         ? `Z.AI servers are temporarily overloaded (error 1305) — ${model.id} requests were retried for ~90s without success. Try: (1) send again in a minute, (2) switch to another model (e.g. glm-5.3-flash / glm-4.5-flash), or (3) reduce request size. Detail: ${message}`
         : isTimeout
         ? `Z.AI request to ${model.id} timed out. ${isFlagship
-            ? `glm-5.3 / glm-5.2 / glm-5.1 / glm-5 / glm-4.7 are large-context flagship models (200K–1M) and need longer timeouts (default 3 min, inactivity 90-180s). Note: glm-5.3 always thinks — lowering \`zai.reasoningEffort\` also reduces latency.`
+            ? `glm-5.4 / glm-5.3 / glm-5.2 / glm-5.1 / glm-5 / glm-4.7 are large-context flagship models (200K–1M) and need longer timeouts (default 3 min, inactivity 90-180s). Note: glm-5.3 always thinks — lowering \`zai.reasoningEffort\` also reduces latency.`
             : ``
           } Try: (1) retry — Z.AI servers may be under load, (2) increase \`zai.requestTimeout\` in Settings (max 300000ms), (3) try a smaller/faster model like \`glm-4.5-flash\`, or (4) clear chat history to reduce context size. Detail: ${message}`
         : `Z.AI request failed: ${message}`;
@@ -2265,7 +2255,7 @@ async function doStreamFetch(
   const cancellation = token.onCancellationRequested(() => controller.abort());
 
   // Per-model timeout scaling.
-  // Flagship large-context models (glm-5.3/glm-5.2 at 1M, glm-5.1/glm-5/glm-5-turbo/glm-4.7 at 200K) have
+  // Flagship large-context models (glm-5.4/glm-5.3/glm-5.2 at 1M, glm-5.1/glm-5/glm-5-turbo/glm-4.7 at 200K) have
   // longer cold-start and per-token latency — they need a more generous
   // inactivity threshold. Use a 1.5x multiplier for 200K+ models, 1x otherwise.
   const modelId = typeof body === "object" && body !== null && "model" in body

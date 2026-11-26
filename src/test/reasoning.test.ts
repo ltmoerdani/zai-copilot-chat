@@ -181,3 +181,41 @@ test("effortSchemaProperty: every enum value is a valid ReasoningEffort", () => 
     }
   }
 });
+
+// ---------------------------------------------------------------------------
+// glm-5.4 — effort-capable, thinking can be disabled, preserved thinking
+// ---------------------------------------------------------------------------
+
+test("glm-5.4 'off': thinking disabled, no reasoning_effort, clear_thinking false", () => {
+  const result = resolveReasoningParams("glm-5.4", "off");
+  assert.deepEqual(result.thinking, { type: "disabled", clear_thinking: false });
+  assert.equal(result.reasoningEffort, undefined);
+  assert.match(result.notice ?? "", /can be disabled/);
+});
+
+test("glm-5.4 'low'/'high'/'max': enabled + clear_thinking false, effort passed", () => {
+  for (const effort of ["low", "high", "max"] as const) {
+    const result = resolveReasoningParams("glm-5.4", effort);
+    assert.deepEqual(result.thinking, { type: "enabled", clear_thinking: false }, effort);
+    assert.equal(result.reasoningEffort, effort);
+    assert.equal(result.notice, undefined);
+  }
+});
+
+test("glm-5.4 'medium': mapped to high with a notice", () => {
+  const result = resolveReasoningParams("glm-5.4", "medium");
+  assert.deepEqual(result.thinking, { type: "enabled", clear_thinking: false });
+  assert.equal(result.reasoningEffort, "high");
+  assert.match(result.notice ?? "", /no 'medium'/);
+});
+
+test("glm-5.4 is not forced thinking and uses the reduced effort enum", () => {
+  assert.equal(resolveReasoningParams("glm-5.4", "off").thinking?.type, "disabled");
+  assert.deepEqual(effortSchemaProperty("glm-5.4")?.enum, ["off", "low", "high", "max"]);
+});
+
+test("describeReasoning: glm-5.4 off/medium/high", () => {
+  assert.equal(describeReasoning("glm-5.4", "off"), "thinking off");
+  assert.equal(describeReasoning("glm-5.4", "medium"), "thinking: high (adjusted)");
+  assert.equal(describeReasoning("glm-5.4", "high"), "thinking: high");
+});

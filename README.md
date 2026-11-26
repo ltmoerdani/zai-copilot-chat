@@ -2,30 +2,33 @@
 
 # 🧠 Z.AI for GitHub Copilot Chat
 
-### Use **15+ Z.AI GLM models** (GLM-5.3 flagship 1M context, GLM-5.2, GLM-4.7, free Flash + Vision) in GitHub Copilot Chat — **no Copilot Pro needed**
+### Use **16+ Z.AI GLM models** (GLM-5.4 flagship 1M context, GLM-5.3, GLM-5.2, GLM-4.7, free Flash + Vision) in GitHub Copilot Chat — **no Copilot Pro needed**
 
 **BYOK • Free tier included • Deep-research agent built in**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 [![VS Code](https://img.shields.io/badge/VS%20Code-1.120%2B-blue)](https://code.visualstudio.com/)
-[![Z.AI](https://img.shields.io/badge/Z.AI-GLM--5.3-4f46e5)](https://z.ai)
-[![Models](https://img.shields.io/badge/Models-15%2B-22c55e)](#-models)
+[![Version](https://img.shields.io/badge/Version-0.8.0-blue)](./CHANGELOG.md)
+[![Z.AI](https://img.shields.io/badge/Z.AI-GLM--5.4-4f46e5)](https://z.ai)
+[![Models](https://img.shields.io/badge/Models-16%2B-22c55e)](#-models)
 [![Free Tier](https://img.shields.io/badge/Free%20Tier-Included-success)](#-models)
 
 **[Why bother](#-why-bother)** · **[Quick Start](#-quick-start)** · **[Models](#-models)** · **[Copilot vs This](#-github-copilot-vs-this-extension)** · **[Deep Research](#-deep-research)** · **[FAQ](#-faq)** · **[Community](#-community)**
 
 </div>
 
+> **New in 0.8.0:** GLM-5.4 support (1M context, native multimodal), version-based reasoning dialects, and coalesced thinking parts for VS Code 1.145. See [CHANGELOG](./CHANGELOG.md).
+
 ---
 
 > ### 💡 The pitch
 >
-> **GitHub Copilot Chat is great, but you're locked to the models GitHub picks for you.** This extension lets you bring your own Z.AI API key and chat with GLM-5.3 (1M context), GLM-5.2, GLM-4.7, plus free Flash and Vision models — right inside the Copilot Chat you already use. No Copilot Pro subscription, no second editor. There's also a `@z-research` agent that fetches dozens of cited sources and writes you a report.
+> **GitHub Copilot Chat is great, but you're locked to the models GitHub picks for you.** This extension lets you bring your own Z.AI API key and chat with GLM-5.4 (1M context), GLM-5.3, GLM-5.2, GLM-4.7, plus free Flash and Vision models — right inside the Copilot Chat you already use. No Copilot Pro subscription, no second editor. There's also a `@z-research` agent that fetches dozens of cited sources and writes you a report.
 
 ```mermaid
 flowchart LR
     A["You, in VS Code"] -->|"type a prompt"| B[Copilot Chat]
-    B -->|"model picker"| C["Z.AI GLM-5.3 / 5.2 / 4.7 / Flash / Vision"]
+    B -->|"model picker"| C["Z.AI GLM-5.4 / 5.3 / 5.2 / 4.7 / Flash / Vision"]
     C -->|"your API key"| D["https://api.z.ai"]
     D -->|"streamed reply"| B
 ```
@@ -37,11 +40,11 @@ You already love Copilot Chat. Now imagine it powered by Z.AI's GLM models — a
 | | What you get |
 |---|---|
 | 💸 **Cost** | Free GitHub account + Z.AI API key. No Copilot Pro ($10/mo) or Pro+ ($39/mo) needed |
-| 🌍 **Models** | 15+ GLM models: GLM-5.3, GLM-5.2, GLM-5.1, GLM-5, GLM-4.7, GLM-4.6, GLM-4.5, Air, AirX |
+| 🌍 **Models** | 16+ GLM models: GLM-5.4, GLM-5.3, GLM-5.2, GLM-5.1, GLM-5, GLM-4.7, GLM-4.6, GLM-4.5, Air, AirX |
 | 🤖 **Agent Mode** | `@z-research` deep-research agent with dozens of cited sources |
-| 🧠 **1M context** | GLM-5.3 / GLM-5.2 hold ~1 million tokens — paste an entire repo or a book chapter |
+| 🧠 **1M context** | GLM-5.4 / GLM-5.3 / GLM-5.2 hold ~1 million tokens — paste an entire repo or a book chapter |
 | 💭 **Reasoning control** | Pick thinking depth per task via the **Thinking Effort** chips in the model picker (per model) or `zai.reasoningEffort` (global) — `off` / `low` / `medium` / `high` / `max`, translated per GLM generation |
-| 👁️ **Vision** | GLM-5.3-Flash, GLM-5V-Turbo, GLM-4.6V, GLM-4.6V-Flash read screenshots and diagrams |
+| 👁️ **Vision** | GLM-5.4, GLM-5.3-Flash, GLM-5V-Turbo, GLM-4.6V, GLM-4.6V-Flash read screenshots and diagrams |
 | 🆓 **Free models** | `glm-4.5-flash` (text) and `glm-4.6v-flash` (vision) are $0 on Z.AI |
 | 🔒 **Key storage** | Your API key is stored by VS Code (SecretStorage + `chatLanguageModels.json`), never sent anywhere but Z.AI |
 | 🔓 **Open source** | MIT, readable code, contributions welcome |
@@ -54,6 +57,7 @@ You already love Copilot Chat. Now imagine it powered by Z.AI's GLM models — a
 
 | | Copilot Free | Copilot Pro ($10/mo) | Copilot Pro+ ($39/mo) | **This Extension (BYOK)** |
 |---|:---:|:---:|:---:|:---:|
+| GLM-5.4 (1M context, multimodal) | ❌ | ❌ | ❌ | ✅ |
 | GLM-5.3 (1M context) | ❌ | ❌ | ❌ | ✅ |
 | GLM-5.2 / GLM-4.7 / GLM-5 / GLM-5.1 | ❌ | ❌ | ❌ | ✅ |
 | Vision models (GLM-4.6V) | ❌ | ❌ | ❌ | ✅ |
@@ -68,13 +72,14 @@ You pay Z.AI per-token (or use the free Flash models). No middleman subscription
 
 ## What Is This?
 
-**Z.AI for GitHub Copilot Chat** is a VS Code extension that registers [Z.AI](https://z.ai) GLM models (including **GLM-5.3**, **GLM-5.3-Flash**, **GLM-5.2**, **GLM-5.1**, **GLM-5**, and **GLM-4.7**) into **GitHub Copilot Chat** through the official VS Code *Language Model Chat Provider API*.
+**Z.AI for GitHub Copilot Chat** is a VS Code extension that registers [Z.AI](https://z.ai) GLM models (including **GLM-5.4**, **GLM-5.3**, **GLM-5.3-Flash**, **GLM-5.2**, **GLM-5.1**, **GLM-5**, and **GLM-4.7**) into **GitHub Copilot Chat** through the official VS Code *Language Model Chat Provider API*.
 
 You pick a Z.AI GLM model from the Copilot Chat model picker the same way you would pick GPT-4 or Claude. Enter your Z.AI API key once, and that's it. No Copilot Pro or Enterprise subscription needed.
 
 | Model | Context | Max Output | Vision | Description |
 |---|---:|---:|:---:|---|
-| **GLM-5.3** | 1M | 128K | ❌ | Newest flagship — coding +50% vs GLM-5.2, emergent cybersecurity skills. **Always thinks** (`off`/`medium` map to `low`/`high`) |
+| **GLM-5.4** | 1M | 128K | ✅ | New flagship — Loop Transformer, Generalized Coding (video/games/3D). Thinking can be disabled; `medium` → `high`; preserved thinking on |
+| **GLM-5.3** | 1M | 128K | ❌ | Previous flagship — coding +50% vs GLM-5.2, emergent cybersecurity skills. **Always thinks** (`off`/`medium` map to `low`/`high`) |
 | **GLM-5.2** | 1M | 128K | ❌ | Previous flagship, 1M context window, focused on coding and long-horizon tasks (auto-routed to GLM-5.3 by the Coding Plan) |
 | **GLM-5.1** | 200K | 128K | ❌ | Flagship tuned for long-horizon tasks |
 | **GLM-5** | 200K | 128K | ❌ | Latest GLM generation with agentic planning |
@@ -101,7 +106,7 @@ You pick a Z.AI GLM model from the Copilot Chat model picker the same way you wo
 - **Tool calling.** Tool schemas are forwarded using OpenAI‑compatible chat completions, so agents keep working.
 - **Reasoning debug.** Opt‑in `reasoning_content` logging to the Z.AI output channel, for when you want to see the model think out loud.
 - **One‑click diagnostics.** A markdown report showing exactly which models VS Code has registered.
-- **Vision bridge (beta).** Text-only GLM models can "see" images: the modlens CLI converts attached/pasted images into structured text evidence before each request. Run **`Z.AI: Setup Vision Bridge`** once, then turn it on or off anytime with **`Z.AI: Toggle Vision Bridge`** — no reload needed to disable. Native vision models (glm-5.3-flash, -v models) receive images inline with no setup. See [Vision & Images](#-vision--images) below.
+- **Vision bridge (beta).** Text-only GLM models can "see" images: the modlens CLI converts attached/pasted images into structured text evidence before each request. Run **`Z.AI: Setup Vision Bridge`** once, then turn it on or off anytime with **`Z.AI: Toggle Vision Bridge`** — no reload needed to disable. Native vision models (glm-5.4, glm-5.3-flash, -v models) receive images inline with no setup. See [Vision & Images](#-vision--images) below.
 - **Deep research agent.** The `@z-research` chat participant runs Z.AI's MCP Web Search and Web Reader across several iterations to produce a cited research report. See [Deep Research](#-deep-research) below.
 - **Progress you can actually see.** Each completed search query is pushed to the chat as a progress update, not one big batch at the end.
 - **Built to survive Z.AI's quirks.** The extension handles double‑encoded JSON responses, retries on rate‑limit (429) with rate‑limit‑aware exponential backoff (3s → 15s, up to 5 attempts), catches server overload (1305) with a longer cadence (4s → 20s, up to 6 attempts, ~90s), spaces request starts ≥750ms apart to defuse VS Code's parallel‑request bursts, recovers from prompt‑length errors (1261) by retrying without historical reasoning, and enforces a per‑call timeout so a single hung MCP call can't freeze your run.
@@ -111,7 +116,7 @@ You pick a Z.AI GLM model from the Copilot Chat model picker the same way you wo
 
 ## 👁 Vision & Images
 
-The Z.AI coding endpoint only accepts text — every other BYOK provider can forward image bytes, but here a pasted screenshot would be silently dropped. The vision bridge closes that gap: before each request, the [modlens](https://github.com/liustack/modlens) CLI reads the image and returns structured text evidence (summary, OCR, layout regions, entities/relations, uncertainty) which is injected into the conversation. The endpoint still receives pure text, so request compatibility is unchanged.
+Native multimodal models (`glm-5.4`, `glm-5.3-flash`, `-v` models) accept image bytes inline on the Z.AI coding endpoint. For text-only GLM models the endpoint still receives text only, so a pasted screenshot would be silently dropped. The vision bridge closes that gap for those models: before each request, the [modlens](https://github.com/liustack/modlens) CLI reads the image and returns structured text evidence (summary, OCR, layout regions, entities/relations, uncertainty) which is injected into the conversation. Request compatibility is unchanged.
 
 ```mermaid
 flowchart LR
@@ -308,11 +313,11 @@ The quota is fetched from `https://api.z.ai/api/monitor/usage/quota/limit` and a
 | `zai.maxTokens` | `number` | `0` | Max output token override. `0` uses the per-model bundled maximum. |
 | `zai.maxInputTokens` | `number` | `0` | Context window override. `0` uses the per-model bundled context size. 128K-tier models advertise 75% of the window (96K) so VS Code compacts before the server-side prompt limit (Z.AI error 1261) is hit. |
 | `zai.debugReasoning` | `boolean` | `false` | Write provider `reasoning_content` to **Output → Z.AI** for debugging |
-| `zai.requestTimeout` | `number` | `180000` | Connection timeout in ms. Auto-scaled **1.5×** for 200K flagship models (glm-5.3/5.2/5.1/5/4.7) and capped at 300000ms. Inactivity timer scales the same way (90–180s window). |
+| `zai.requestTimeout` | `number` | `180000` | Connection timeout in ms. Auto-scaled **1.5×** for 200K/1M flagship models (glm-5.4/5.3/5.2/5.1/5/4.7) and capped at 300000ms. Inactivity timer scales the same way (90–180s window). |
 | `zai.reasoningEffort` | `string` | `off` | **Global** thinking depth for GLM models, translated per generation: **`off`** disables thinking (glm-5.3 maps to `low` — it cannot disable thinking), **`low`** lightweight, **`medium`** balanced (5.3 runs `high`), **`high`** enhanced — good default for coding, **`max`** deepest (slowest, most tokens). Reasoning is billed as output, so lowering this is the biggest quota saver. A per-model **Thinking Effort** pick in the model picker overrides this global setting per request. See [`doc/model-picker-thinking-effort.md`](./doc/model-picker-thinking-effort.md). |
 | `zai.verboseLogs` | `boolean` | `false` | Emit verbose diagnostics to **Output → Z.AI** (model advertisement calls, token budget, timeout configuration, per-request lifecycle). Keep off for a clean log: only errors, retries, quota and one `[usage]` line per request are shown. |
 | `zai.maxRetries` | `number` | `2` | Automatic retries on transient errors (fetch failed, timeout, 5xx) with exponential backoff (1s → max 10s + jitter). **429 rate limits** get a dedicated cadence: 3s → 6s → 12s → 15s (cap) + jitter and 2 extra attempts (up to 5 total). **1305 overload** gets an even longer cadence: 4s → 20s (cap) + 3 extra attempts (up to 6 total, ~90s), since Z.AI overloads can persist >1 minute. |
-| `zai.defaultModel` | `string` | `""` | Model id to mark as the default selection in the Copilot Chat model picker (for example `glm-5.3`). Leave empty to mark no model as default; users can still pick any model manually. |
+| `zai.defaultModel` | `string` | `""` | Model id to mark as the default selection in the Copilot Chat model picker (for example `glm-5.4`). Leave empty to mark no model as default; users can still pick any model manually. |
 | `zai.showUsageStatusBar` | `boolean` | `true` | Show the latest Z.AI usage summary (prompt→output tokens) in the VS Code status bar after each response. |
 | `zai.showQuotaStatusBar` | `boolean` | `true` | Show the Z.AI Coding Plan quota (5-hour / weekly) in the VS Code status bar. Hover for a graphical SVG donut chart; click to toggle between windows. |
 | `zai.quotaRefreshInterval` | `number` | `5` | How often (in minutes) to refresh the Z.AI Coding Plan quota. `0` disables automatic refresh. |
@@ -322,7 +327,7 @@ The quota is fetched from `https://api.z.ai/api/monitor/usage/quota/limit` and a
 | `zai.research.maxIterations` | `number` | `5` | Max query-expansion iterations before synthesis (`1`–`10`). |
 | `zai.research.concurrency` | `number` | `3` | Parallel MCP calls during search + read phases. Higher is faster but may hit the Z.AI MCP rate limit (~3-5 req/s safe). |
 | `zai.research.cacheTTL` | `number` | `3600` | Cache TTL in seconds for Z.AI search + read results. `0` disables caching. |
-| `zai.research.synthesisModel` | `string` | `glm-5.3` | Z.AI model used for planning queries and synthesising the final report. Use a high-context model (e.g. glm-5.3 with 1M context) for deep research. |
+| `zai.research.synthesisModel` | `string` | `glm-5.3` | Z.AI model used for planning queries and synthesising the final report. Use a high-context model (e.g. glm-5.4 or glm-5.3 with 1M context) for deep research. |
 | `zai.research.webSearchToolName` | `string` | `web_search_prime` | VS Code tool name for the Z.AI Web Search MCP server. The default matches the snake_case form VS Code exposes (e.g. `mcp_mcp-web-searc_web_search_prime`). Override if VS Code's MCP tool name format changes. |
 | `zai.research.webReaderToolName` | `string` | `webReader` | VS Code tool name for the Z.AI Web Reader MCP server. Default matches the camelCase form VS Code exposes. Override if VS Code's MCP tool name format changes. |
 
@@ -344,7 +349,7 @@ If you want to configure a different model for utility tasks, set `chat.utilityS
 
 ### "Request timed out for glm-5.1" / "Connection timed out after …"
 
-Flagship 200K-context models (`glm-5.3`, `glm-5.2`, `glm-5.1`, `glm-5`, `glm-5-turbo`, `glm-4.7`) have noticeably higher cold-start latency than the smaller models. On long or busy sessions they can take 60 to 120s to send the **first token**. GLM-5.3 additionally **always thinks** — if responses feel slow (or the quota drains fast), lower `zai.reasoningEffort` (default `off`; glm-5.3 runs it as `low`).
+Flagship 200K/1M-context models (`glm-5.4`, `glm-5.3`, `glm-5.2`, `glm-5.1`, `glm-5`, `glm-5-turbo`, `glm-4.7`) have noticeably higher cold-start latency than the smaller models. On long or busy sessions they can take 60 to 120s to send the **first token**. GLM-5.3 additionally **always thinks** — if responses feel slow (or the quota drains fast), lower `zai.reasoningEffort` (default `off`; glm-5.3 runs it as `low`).
 
 **The extension already mitigates this automatically:**
 
@@ -369,7 +374,7 @@ The Z.AI extension only sends the **official** `LanguageModelChatInformation` fi
 If the model picker doesn't show your Z.AI models or they can't be pinned:
 
 1. **Make sure your API key is set on this device.** The key is per-device and is **not** synced by VS Code Settings Sync. Run **`Z.AI: Set / Update API Key`** from the Command Palette on every new machine, then run `Developer: Reload Window`. The activation diagnostics block in the `Z.AI` output channel will report how many models VS Code sees.
-2. **Pin a model as default.** Set `zai.defaultModel` in your user settings (e.g. `glm-5.3`). The extension marks that model as `isDefault: true` so VS Code highlights it in the picker and seeds new chat sessions with it.
+2. **Pin a model as default.** Set `zai.defaultModel` in your user settings (e.g. `glm-5.4`). The extension marks that model as `isDefault: true` so VS Code highlights it in the picker and seeds new chat sessions with it.
 3. **Reload the window** after changing `zai.defaultModel` (the model list is cached per-window).
 4. **If the Extension Host log shows `Chat model provider uses UNKNOWN vendor zai`**, the declarative `languageModelChatProviders` contribution has been removed from `package.json` and must be restored. This is checked on every release.
 
@@ -489,6 +494,7 @@ VS Code and Copilot read separate input and output metadata fields for the UI. G
 
 | Model | Context window | Max output tokens | Vision |
 |---|---:|---:|:---:|
+| `glm-5.4` | 1M (1,000,000) | 128K (131,072) | ✅ |
 | `glm-5.3` | 1M (1,000,000) | 128K (131,072) | ❌ |
 | `glm-5.2` | 1M (1,000,000) | 128K (131,072) | ❌ |
 | `glm-4.7` | 200K (204,800) | 128K (131,072) | ❌ |
@@ -544,7 +550,7 @@ npx tsx --test src/test/quota.test.ts
 npm test
 ```
 
-The `npm test` runner covers 9 `vscode`-free pure modules: `mcpInputBuilders` (5), `mcpResponseParser` (15), `mcpRateLimit` (6), `mcpTimeout` (5), `mcpToolNameResolver` (9), `junkUrlFilter` (10), `ranker` (5), `budget` (5), `cache` (5), plus URL dedup (5). **75 tests, 100% pass rate, runs in ~600ms.**
+The `npm test` runner covers the `vscode`-free pure modules (research, vision, quota, apiKeyState, reasoning, thinkingBuffer). **199 tests, 100% pass rate, runs in ~600ms.**
 
 ---
 
