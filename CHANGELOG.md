@@ -2,6 +2,18 @@
 
 All notable changes to the **Z.AI Copilot Chat** extension are documented here.
 
+## Unreleased
+
+### Added
+
+- **`zai.thinkingGranularity` setting (`coalesced` | `per-delta`)** — controls how streamed reasoning is grouped before it reaches Copilot Chat. `coalesced` (default) buffers until ~320 chars or 250 ms, so a long answer produces a handful of blocks. `per-delta` forwards every `reasoning_content` delta immediately for the most granular live view; because parts share a stable id, they still grow a single reasoning block instead of reproducing the old `Thought for 1s` striping. Only applies when `#zai.showThinking#` is on; takes effect on the next request without a reload. Implemented in the pure `ThinkingBuffer` module (`createThinkingBuffer`), so both modes are unit-tested.
+
+### Fixed
+
+- **Reasoning rendered as hundreds of "Thought for 1s" strips** — VS Code **1.145.0** renders (and persists) **one collapsible block per `LanguageModelThinkingPart`** instead of merging consecutive parts as it did up to 1.144. The extension forwarded every `reasoning_content` SSE delta as its own thinking part, so one answer produced 154–564 blocks, each under a second long — and the UI clamps sub-second durations to `1s`, yielding `Thought for 1s` per token fragment. Evidence from the chat session store (same extension, same `glm-5.3-flash`): 29 Okt (VS Code ≤ 1.144) = 52 thinking parts of 5–7 s containing whole paragraphs; 05 Nov (1.145.0) = 564 parts of ~33 ms containing 1–3 tokens. **Fix:** reasoning deltas are now coalesced by a new pure module (`src/thinkingBuffer.ts`, 320 chars / 250 ms budget) and flushed at block boundaries (first visible content delta, `finish_reason`, tool-call flush, end of stream); whitespace-only deltas never open a block; and every thinking part of a response carries a **stable id** so the host appends to the same collapsible block. Failed attempts reset the buffer so reasoning cannot leak into a retry. Verified: `tsc` clean, 194/194 tests. Write-up: [`doc/vscode-145-thinking-fragmentation.md`](./doc/vscode-145-thinking-fragmentation.md).
+
+- **Word spacing lost in the reasoning buffer** — a delta that contained only a space or a paragraph break (`" "`, `"\n\n"`) was discarded, so text could come out as `Realtext` instead of `Real text`. Whitespace-only deltas are now **carried forward** and merged into the next chunk; they are only dropped when they would open an empty reasoning block (nothing emitted yet, or a trailing tail at end of stream).
+
 ## 0.7.0 — 2026-10-14
 
 ### Added

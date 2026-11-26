@@ -44,6 +44,13 @@ import {
   effortSchemaProperty,
   type ReasoningEffort,
 } from "./reasoning";
+import {
+  DEFAULT_THINKING_GRANULARITY,
+  ThinkingBuffer,
+  createThinkingBuffer,
+  isThinkingGranularity,
+  type ThinkingGranularity,
+} from "./thinkingBuffer";
 
 const VENDOR = "zai";
 const SECRET_KEY = "zai.apiKey";
@@ -111,6 +118,8 @@ interface ApiSettings {
   maxRetries: number;
   /** Stream reasoning_content into chat as <think>…</think> text. */
   showThinking: boolean;
+  /** Grouping of streamed reasoning: `coalesced` (few large parts) or `per-delta`. */
+  thinkingGranularity: ThinkingGranularity;
   /** Emit verbose diagnostics (model advertisement, token budget, timeouts) to the output channel. */
   verboseLogs: boolean;
   /** User reasoning level (off/low/medium/high/max), translated per model generation. */
@@ -1718,6 +1727,7 @@ async function streamChatCompletions(
       }
     },
     settings.showThinking,
+    settings.thinkingGranularity,
   );
 
   // Estimate input token usage to budget max_tokens appropriately.
@@ -1768,6 +1778,18 @@ async function streamChatCompletions(
   const startedAt = Date.now();
   const usageSummary: RequestUsageSummary = {};
 
+  // Reasoning coalescing: VS Code 1.145 renders one collapsible block per
+  // `LanguageModelThinkingPart`, so forwarding every SSE delta produced
+  // hundreds of "Thought for 1s" strips. Buffer the deltas and let the
+  // transport flush on size/time or at a block boundary.
+  const extractStreamParts: StreamPartsExtractor = Object.assign(
+    (data: unknown) => extractor.extractStreamParts(data),
+    {
+      flush: () => extractor.flushThinkingParts(true),
+      reset: () => extractor.resetThinking(),
+    },
+  );
+
   await streamZaiResponse(
     url,
     apiKey,
@@ -1776,7 +1798,7 @@ async function streamChatCompletions(
     token,
     settings,
     output,
-    (data) => extractor.extractStreamParts(data),
+    extractStreamParts,
     extractChatCompletionParts,
     (data) => updateRequestUsageSummary(usageSummary, data),
     localRequestId,
@@ -1961,7 +1983,7 @@ async function streamZaiResponse(
   token: vscode.CancellationToken,
   settings: ApiSettings,
   output: vscode.OutputChannel,
-  extractStreamParts: (data: unknown) => vscode.LanguageModelResponsePart[],
+  extractStreamParts: StreamPartsExtractor,
   extractFullParts: (data: unknown) => vscode.LanguageModelResponsePart[],
   onUsageData?: (data: unknown) => void,
   localRequestId?: string,
@@ -1999,6 +2021,9 @@ async function streamZaiResponse(
     }
 
     try {
+      // Drop reasoning buffered by a failed attempt so it cannot leak into the
+      // retry's stream (the buffer lives on the extractor, which is per request).
+      extractStreamParts.reset?.();
       await throttleRequestStart();
       await doStreamFetch(url, apiKey, body, progress, token, settings, extractStreamParts, extractFullParts, output, onUsageData, localRequestId, contextWindowOutputBuffer);
       return; // success
@@ -2036,7 +2061,7 @@ async function doStreamFetch(
   progress: vscode.Progress<vscode.LanguageModelResponsePart>,
   token: vscode.CancellationToken,
   settings: ApiSettings,
-  extractStreamParts: (data: unknown) => vscode.LanguageModelResponsePart[],
+  extractStreamParts: StreamPartsExtractor,
   extractFullParts: (data: unknown) => vscode.LanguageModelResponsePart[],
   output: vscode.OutputChannel,
   onUsageData?: (data: unknown) => void,
@@ -2173,6 +2198,16 @@ async function doStreamFetch(
     if (inactivityTimer) { clearTimeout(inactivityTimer); }
 
     for (const part of parseServerSentEvent(buffer, extractStreamParts, onUsageData)) {
+      if (localRequestId) {
+        reportProgressWithContextWindowRequest(localRequestId, progress, part);
+      } else {
+        progress.report(part);
+      }
+    }
+
+    // Flush reasoning still buffered by the coalescer (short tail that never
+    // reached the size/time budget, e.g. a stream ending on a partial thought).
+    for (const part of extractStreamParts.flush?.() ?? []) {
       if (localRequestId) {
         reportProgressWithContextWindowRequest(localRequestId, progress, part);
       } else {
@@ -2497,6 +2532,19 @@ function hasMessagePayload(message: ApiMessage): boolean {
   return typeof message.content === "string" && message.content.trim().length > 0;
 }
 
+/**
+ * Stream-part extractor with an optional end-of-stream flush.
+ *
+ * `flush` drains reasoning still held by the coalescer; `reset` drops it when
+ * an attempt fails before the retry starts.
+ */
+type StreamPartsExtractor = ((
+  data: unknown,
+) => vscode.LanguageModelResponsePart[]) & {
+  flush?: () => vscode.LanguageModelResponsePart[];
+  reset?: () => void;
+};
+
 class OpenAiResponseExtractor {
   private readonly pendingToolCalls = new Map<number, PendingToolCall>();
   private reasoningContent = "";
@@ -2504,13 +2552,24 @@ class OpenAiResponseExtractor {
   // Persists across stream chunks since <think> and </think> can arrive separately.
   private insideThinkBlock = false;
   private pendingContentBuffer = "";
+  // Reasoning coalescer — VS Code renders one collapsible block per thinking
+  // part. Forwarding every SSE delta ungrouped produced hundreds of
+  // "Thought for 1s" strips; `zai.thinkingGranularity` picks the grouping.
+  private readonly thinking: ThinkingBuffer;
+  // Stable id for every thinking part of this response: lets the host append
+  // consecutive parts into a single reasoning block instead of splitting them.
+  private readonly thinkingPartId = createThinkingPartId();
 
   constructor(
     private readonly onReasoningContent?: (toolCallIds: string[], reasoningContent: string) => void,
     private readonly onReasoningDebug?: (reasoningContent: string) => void,
-    /** When true, reasoning_content is streamed into chat wrapped in <think>…</think>. */
-    private readonly showThinking = false
-  ) {}
+    /** When true, reasoning_content is emitted as LanguageModelThinkingPart chunks. */
+    private readonly showThinking = false,
+    /** `coalesced` (default) buffers deltas; `per-delta` emits every delta. */
+    granularity: ThinkingGranularity = DEFAULT_THINKING_GRANULARITY,
+  ) {
+    this.thinking = createThinkingBuffer(granularity);
+  }
 
   /** Whether a thinking part was emitted (to avoid mixing fallback text). */
   private thinkOpened = false;
@@ -2528,24 +2587,21 @@ class OpenAiResponseExtractor {
     const parts: vscode.LanguageModelResponsePart[] = [];
     const delta = first.delta;
     if (isRecord(delta)) {
-      // Reasoning deltas are streamed visibly (wrapped in <think>…</think>)
+      // Reasoning deltas are buffered and emitted as coalesced thinking parts
       // when `zai.showThinking` is on, and always accumulated for debug
       // logging / tool-call context regardless.
       const reasoningDelta = typeof delta.reasoning_content === "string" ? delta.reasoning_content : "";
       if (reasoningDelta) {
         this.reasoningContent += reasoningDelta;
         if (this.showThinking) {
-          const part = createThinkingPart(reasoningDelta);
-          if (part) {
-            this.thinkOpened = true;
-            parts.push(part);
-          }
-          // If LanguageModelThinkingPart is unavailable on this host, reasoning
-          // is dropped from the visible stream (debug log still captures it) —
-          // raw <think> text is NEVER emitted, it renders as literal text.
+          this.thinking.append(reasoningDelta);
+          parts.push(...this.flushThinkingParts(false));
         }
       }
       if (typeof delta.content === "string" && delta.content) {
+        // Boundary: visible content starts, so close the reasoning block first
+        // (otherwise the host finalizes it and the next delta opens a new one).
+        parts.push(...this.flushThinkingParts(true));
         // Defensive: some Z.AI API versions leak reasoning into `content` instead
         // of `reasoning_content` when thinking isn't properly disabled.
         // Filter out <think>...</think> blocks that may appear inline.
@@ -2558,18 +2614,53 @@ class OpenAiResponseExtractor {
     }
 
     if (first.finish_reason === "tool_calls") {
+      parts.push(...this.flushThinkingParts(true));
       parts.push(...this.flushToolCalls());
     }
 
     // Flush accumulated reasoning on normal completion too, so it doesn't leak
     // into the next request's context via stale state.
     if (first.finish_reason === "stop" && this.reasoningContent.trim()) {
+      parts.push(...this.flushThinkingParts(true));
       this.onReasoningDebug?.(this.reasoningContent);
       this.thinkOpened = false;
       this.reasoningContent = "";
     }
 
     return parts;
+  }
+
+  /**
+   * Emit buffered reasoning as at most one `LanguageModelThinkingPart`.
+   *
+   * `force` is used at block boundaries (first content delta, `finish_reason`,
+   * tool-call flush, end of stream).
+   */
+  flushThinkingParts(force = false): vscode.LanguageModelResponsePart[] {
+    if (!this.showThinking) {
+      this.thinking.reset();
+      return [];
+    }
+
+    const chunk = this.thinking.take(force);
+    if (!chunk) {
+      return [];
+    }
+
+    const part = createThinkingPart(chunk, this.thinkingPartId);
+    if (!part) {
+      // Host lacks the proposed API — drop the chunk (raw <think> text is
+      // never emitted; it would render as literal text).
+      return [];
+    }
+
+    this.thinkOpened = true;
+    return [part];
+  }
+
+  /** Drop buffered reasoning after a failed attempt (retry path). */
+  resetThinking(): void {
+    this.thinking.reset();
   }
 
   private collectOpenAiToolCalls(toolCalls: unknown): void {
@@ -2700,7 +2791,7 @@ class OpenAiResponseExtractor {
  * Pattern from `opencode-copilot-chat` src/transports/streamParts.ts.
  * Never throws: an emit failure must not break the visible response.
  */
-function createThinkingPart(value: string): vscode.LanguageModelResponsePart | undefined {
+function createThinkingPart(value: string, id?: string): vscode.LanguageModelResponsePart | undefined {
   const ctor = (
     vscode as unknown as { LanguageModelThinkingPart?: unknown }
   ).LanguageModelThinkingPart;
@@ -2708,10 +2799,24 @@ function createThinkingPart(value: string): vscode.LanguageModelResponsePart | u
     return undefined;
   }
   try {
-    return new (ctor as new (v: string | string[]) => vscode.LanguageModelResponsePart)(value);
+    // `id` groups consecutive parts into one reasoning block in the host UI.
+    return new (ctor as new (v: string | string[], id?: string) => vscode.LanguageModelResponsePart)(value, id);
   } catch {
-    return undefined;
+    // Older/other hosts may only accept the value argument.
+    try {
+      return new (ctor as new (v: string | string[]) => vscode.LanguageModelResponsePart)(value);
+    } catch {
+      return undefined;
+    }
   }
+}
+
+let thinkingPartSequence = 0;
+
+/** Fresh stable id for one response's reasoning block(s). */
+function createThinkingPartId(): string {
+  thinkingPartSequence += 1;
+  return `zai-thinking-${Date.now().toString(36)}-${thinkingPartSequence.toString(36)}`;
 }
 
 /**
@@ -2852,6 +2957,7 @@ async function showReasoningEffortPicker(): Promise<void> {
 function getSettings(): ApiSettings {
   const config = vscode.workspace.getConfiguration("zai");
   const reasoningEffortRaw = config.get<unknown>("reasoningEffort", "off");
+  const thinkingGranularityRaw = config.get<unknown>("thinkingGranularity", DEFAULT_THINKING_GRANULARITY);
 
   return {
     temperature: config.get("temperature", 0.2),
@@ -2859,6 +2965,9 @@ function getSettings(): ApiSettings {
     maxInputTokensOverride: config.get("maxInputTokens", 0),
     debugReasoning: config.get("debugReasoning", false),
     showThinking: config.get("showThinking", true),
+    thinkingGranularity: isThinkingGranularity(thinkingGranularityRaw)
+      ? thinkingGranularityRaw
+      : DEFAULT_THINKING_GRANULARITY,
     verboseLogs: config.get("verboseLogs", false),
     requestTimeout: config.get("requestTimeout", 120000),
     maxRetries: config.get("maxRetries", 2),
